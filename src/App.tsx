@@ -232,6 +232,17 @@ export default function App() {
   }, [refresh]);
 
   useEffect(() => {
+    if (!isConfigured) return;
+    const isPublicView =
+      path === "/" || path === "/events" || path.startsWith("/teams");
+    if (!isPublicView) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) void refresh();
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [path, refresh]);
+
+  useEffect(() => {
     if (!authNotice) return;
     const timer = window.setTimeout(() => setAuthNotice(""), 3500);
     return () => window.clearTimeout(timer);

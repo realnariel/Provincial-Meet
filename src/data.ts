@@ -216,6 +216,9 @@ export async function removeQualifier(id: string) {
 
 export async function saveQualifiers(qualifiers: Qualifier[]) {
   if (!qualifiers.length) return;
+  if (qualifiers.some((item) => !item.participant_name.trim())) {
+    throw new Error("Participant name is required for every row.");
+  }
   const db = requireSupabase();
   const { data: userData } = await db.auth.getUser();
   const updatedAt = new Date().toISOString();
