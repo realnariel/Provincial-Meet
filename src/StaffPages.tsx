@@ -683,6 +683,7 @@ function EventManagement({
           </form>
         </div>
       )}
+
       <div className="staff-filter-bar">
         <label><span>Search</span><div className="staff-search-input"><i className="bi bi-search" /><input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search event title or sport" /></div></label>
         <label><span>Division</span><select value={divisionFilter} onChange={(event) => setDivisionFilter(event.target.value)}><option>All Divisions</option>{DIVISIONS.map((value) => <option key={value}>{value}</option>)}</select></label>
@@ -730,6 +731,12 @@ function CoordinatorAdmin({
   const [selectedRoles, setSelectedRoles] = useState<Record<string, "coordinator" | "admin">>({});
   const [selectedSports, setSelectedSports] = useState<Record<string, string>>({});
   const [selectedDivisions, setSelectedDivisions] = useState<Record<string, string>>({});
+  const [selectedEventIds, setSelectedEventIds] = useState<Record<string, number[]>>({});
+  const [eventPickerReq, setEventPickerReq] = useState<CoordinatorRequest | null>(null);
+  const [pickerSearch, setPickerSearch] = useState("");
+  const [pickerSport, setPickerSport] = useState("All Sports");
+  const [pickerDivision, setPickerDivision] = useState("All Divisions");
+  const [pickerDraftIds, setPickerDraftIds] = useState<number[]>([]);
   const [username, setUsername] = useState("");
   const [fullname, setFullname] = useState("");
   const [email, setEmail] = useState("");
@@ -765,10 +772,8 @@ function CoordinatorAdmin({
     return ["All Divisions", ...Array.from(set)];
   }, [events]);
 
-  function getMatchingEvents(reqUserId: string) {
-    const sport = selectedSports[reqUserId] || "";
-    const division = selectedDivisions[reqUserId] || "All Divisions";
-    if (!sport || sport === "None") return [];
+  function matchingEventsForFilter(sport: string, division: string) {
+    if (!sport || sport === "None" || sport === "__custom__") return [];
     return events.filter((e) => {
       const matchSport =
         sport === "All Sports" ||
@@ -781,6 +786,87 @@ function CoordinatorAdmin({
       return matchSport && matchDiv;
     });
   }
+
+  function getSelectedEvents(reqUserId: string) {
+    const ids = new Set(selectedEventIds[reqUserId] ?? []);
+    return events.filter((e) => ids.has(e.id));
+  }
+
+  function handleSportSelectChange(reqUserId: string, value: string) {
+    if (value === "__custom__") {
+      const req = requests.find((item) => item.auth_user_id === reqUserId);
+      if (req) openEventPicker(req);
+      return;
+    }
+    const division = selectedDivisions[reqUserId] || "All Divisions";
+    setSelectedSports((prev) => ({ ...prev, [reqUserId]: value }));
+    const matched = matchingEventsForFilter(value, division);
+    setSelectedEventIds((prev) => ({
+      ...prev,
+      [reqUserId]: matched.map((e) => e.id),
+    }));
+  }
+
+  function handleDivisionSelectChange(reqUserId: string, value: string) {
+    const sport = selectedSports[reqUserId] || "";
+    setSelectedDivisions((prev) => ({ ...prev, [reqUserId]: value }));
+    if (sport && sport !== "__custom__") {
+      const matched = matchingEventsForFilter(sport, value);
+      setSelectedEventIds((prev) => ({
+        ...prev,
+        [reqUserId]: matched.map((e) => e.id),
+      }));
+    }
+  }
+
+  function openEventPicker(req: CoordinatorRequest) {
+    const currentSport = selectedSports[req.auth_user_id] || "";
+    const currentDiv = selectedDivisions[req.auth_user_id] || "All Divisions";
+    setEventPickerReq(req);
+    setPickerSearch("");
+    setPickerSport(
+      currentSport && currentSport !== "__custom__" && currentSport !== "All Sports"
+        ? currentSport
+        : "All Sports",
+    );
+    setPickerDivision(currentDiv);
+    setPickerDraftIds(selectedEventIds[req.auth_user_id] ?? []);
+  }
+
+  function saveEventPicker() {
+    if (!eventPickerReq) return;
+    const uid = eventPickerReq.auth_user_id;
+    setSelectedEventIds((prev) => ({ ...prev, [uid]: pickerDraftIds }));
+    setSelectedSports((prev) => ({
+      ...prev,
+      [uid]: pickerDraftIds.length > 0 ? "__custom__" : "",
+    }));
+    setEventPickerReq(null);
+  }
+
+  const coordinatorNamesById = useMemo(
+    () => new Map(coordinators.map((c) => [c.id, c.fullname])),
+    [coordinators],
+  );
+
+  const pickerFilteredEvents = useMemo(() => {
+    const q = pickerSearch.trim().toLowerCase();
+    return events
+      .filter((e) => {
+        if (pickerSport !== "All Sports" && (e.sport_name ?? "") !== pickerSport) return false;
+        if (pickerDivision !== "All Divisions" && e.division !== pickerDivision) return false;
+        if (!q) return true;
+        return `${e.title} ${e.sport_name ?? ""} ${e.division} ${e.sport_category ?? ""}`
+          .toLowerCase()
+          .includes(q);
+      })
+      .sort(
+        (a, b) =>
+          a.division.localeCompare(b.division) ||
+          (a.sport_name ?? "").localeCompare(b.sport_name ?? "") ||
+          a.title.localeCompare(b.title),
+      );
+  }, [events, pickerSearch, pickerSport, pickerDivision]);
 
   async function loadPending() {
     const list = await loadCoordinatorRequests();
@@ -834,7 +920,7 @@ function CoordinatorAdmin({
     try {
       const selectedSport = selectedSports[req.auth_user_id] || "";
       const selectedDivision = selectedDivisions[req.auth_user_id] || "All Divisions";
-      const matchingEvents = getMatchingEvents(req.auth_user_id);
+      const matchingEvents = getSelectedEvents(req.auth_user_id);
 
       let approved = false;
       let newCoordId: number | null = null;
@@ -1024,6 +1110,11 @@ function CoordinatorAdmin({
         delete next[req.auth_user_id];
         return next;
       });
+      setSelectedEventIds((prev) => {
+        const next = { ...prev };
+        delete next[req.auth_user_id];
+        return next;
+      });
 
       // 7. Reload coordinators, requests, and events
       await Promise.all([
@@ -1034,8 +1125,12 @@ function CoordinatorAdmin({
 
       const roleLabel = makeAdmin ? "Administrator" : "Coordinator";
       if (assignedCount > 0) {
+        const scopeLabel =
+          selectedSport && selectedSport !== "__custom__"
+            ? `${selectedSport} (${selectedDivision})`
+            : "selected events";
         setNotice(
-          `Approved ${req.fullname} (${req.email}) as ${roleLabel} and automatically assigned to ${assignedCount} event(s) for ${selectedSport} (${selectedDivision})!`,
+          `Approved ${req.fullname} (${req.email}) as ${roleLabel} and assigned ${assignedCount} event(s) (${scopeLabel})!`,
         );
       } else {
         setNotice(
@@ -1262,7 +1357,7 @@ function CoordinatorAdmin({
                   <th>Full Name</th>
                   <th>Google Email</th>
                   <th>Role to Assign</th>
-                  <th>Sport to Assign</th>
+                  <th>Sport / Events</th>
                   <th>Division</th>
                   <th>Actions</th>
                 </tr>
@@ -1272,7 +1367,7 @@ function CoordinatorAdmin({
                   const assignedRole = selectedRoles[req.auth_user_id] ?? "coordinator";
                   const assignedSport = selectedSports[req.auth_user_id] ?? "";
                   const assignedDivision = selectedDivisions[req.auth_user_id] ?? "All Divisions";
-                  const matchingEvents = getMatchingEvents(req.auth_user_id);
+                  const matchingEvents = getSelectedEvents(req.auth_user_id);
                   return (
                     <tr key={req.id || req.auth_user_id}>
                       <td data-label="Full Name"><strong>{req.fullname}</strong></td>
@@ -1299,50 +1394,51 @@ function CoordinatorAdmin({
                           <option value="admin">Administrator</option>
                         </select>
                       </td>
-                      <td data-label="Sport to Assign">
+                      <td data-label="Sport / Events">
                         <select
                           className="pending-sport-select"
                           value={assignedSport}
                           disabled={busy}
-                          onChange={(e) =>
-                            setSelectedSports((prev) => ({
-                              ...prev,
-                              [req.auth_user_id]: e.target.value,
-                            }))
-                          }
-                          aria-label={`Assign sport for ${req.fullname}`}
+                          onChange={(e) => handleSportSelectChange(req.auth_user_id, e.target.value)}
+                          aria-label={`Assign sport or events for ${req.fullname}`}
                         >
                           <option value="">— Select Sport —</option>
                           <option value="All Sports">All Sports (Entire Meet)</option>
+                          <option value="__custom__">Select Multiple Events…</option>
                           {sportsList.map((sport) => (
                             <option key={sport} value={sport}>
                               {sport}
                             </option>
                           ))}
                         </select>
-                        {assignedSport ? (
-                          <div className="pending-match-container">
-                            <span
-                              className={matchingEvents.length > 0 ? "event-match-badge" : "event-match-badge zero"}
-                              title={`${matchingEvents.length} event(s) match ${assignedSport} (${assignedDivision})`}
-                            >
-                              <i className={matchingEvents.length > 0 ? "bi bi-check2-circle" : "bi bi-info-circle"} />
-                              {matchingEvents.length} event{matchingEvents.length === 1 ? "" : "s"} match
+                        <div className="pending-match-container">
+                          <button
+                            type="button"
+                            className={matchingEvents.length > 0 ? "event-match-badge event-picker-trigger" : "event-match-badge zero event-picker-trigger"}
+                            disabled={busy}
+                            onClick={() => openEventPicker(req)}
+                            title={
+                              matchingEvents.length > 0
+                                ? matchingEvents.map((e) => e.title).join(", ")
+                                : "Click to select one or more specific events"
+                            }
+                          >
+                            <i className={matchingEvents.length > 0 ? "bi bi-check2-square" : "bi bi-list-check"} />
+                            <span>
+                              {matchingEvents.length > 0
+                                ? `${matchingEvents.length} event${matchingEvents.length === 1 ? "" : "s"} selected`
+                                : "Pick events…"}
                             </span>
-                          </div>
-                        ) : null}
+                            <i className="bi bi-pencil-fill" style={{ fontSize: "0.65rem", opacity: 0.75 }} />
+                          </button>
+                        </div>
                       </td>
                       <td data-label="Division">
                         <select
                           className="pending-division-select"
                           value={assignedDivision}
-                          disabled={busy}
-                          onChange={(e) =>
-                            setSelectedDivisions((prev) => ({
-                              ...prev,
-                              [req.auth_user_id]: e.target.value,
-                            }))
-                          }
+                          disabled={busy || assignedSport === "__custom__"}
+                          onChange={(e) => handleDivisionSelectChange(req.auth_user_id, e.target.value)}
                           aria-label={`Assign division for ${req.fullname}`}
                         >
                           {divisionsList.map((div) => (
@@ -1359,7 +1455,7 @@ function CoordinatorAdmin({
                             className="approve-action-btn"
                             disabled={busy}
                             onClick={() => void approveRequest(req, assignedRole === "admin")}
-                            title={`Approve as ${assignedRole === "admin" ? "Administrator" : "Coordinator"}${matchingEvents.length > 0 ? ` and automatically assign to ${matchingEvents.length} event(s)` : ""}`}
+                            title={`Approve as ${assignedRole === "admin" ? "Administrator" : "Coordinator"}${matchingEvents.length > 0 ? ` and assign ${matchingEvents.length} event(s)` : ""}`}
                           >
                             <i className="bi bi-check-circle-fill" /> Approve
                           </button>
@@ -1380,6 +1476,175 @@ function CoordinatorAdmin({
                 })}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {eventPickerReq && (
+        <div
+          className="event-picker-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setEventPickerReq(null);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setEventPickerReq(null);
+          }}
+        >
+          <div
+            className="event-picker-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="event-picker-title"
+          >
+            <div className="event-picker-header">
+              <div>
+                <h2 id="event-picker-title">Assign Events</h2>
+                <p>
+                  Select one or more events for <strong>{eventPickerReq.fullname}</strong> ({eventPickerReq.email})
+                </p>
+              </div>
+              <button
+                type="button"
+                className="staff-close-button"
+                onClick={() => setEventPickerReq(null)}
+                aria-label="Close event selector"
+              >
+                <i className="bi bi-x-lg" />
+              </button>
+            </div>
+
+            <div className="event-picker-filters">
+              <label className="event-picker-search">
+                <span className="sr-only">Search events</span>
+                <i className="bi bi-search" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={pickerSearch}
+                  onChange={(e) => setPickerSearch(e.target.value)}
+                  placeholder="Search event title or sport…"
+                  autoFocus
+                />
+              </label>
+              <select
+                aria-label="Filter by sport"
+                value={pickerSport}
+                onChange={(e) => setPickerSport(e.target.value)}
+              >
+                <option value="All Sports">All Sports</option>
+                {sportsList.map((sport) => (
+                  <option key={sport} value={sport}>
+                    {sport}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Filter by division"
+                value={pickerDivision}
+                onChange={(e) => setPickerDivision(e.target.value)}
+              >
+                {divisionsList.map((div) => (
+                  <option key={div} value={div}>
+                    {div}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="event-picker-toolbar">
+              <span>
+                Showing {pickerFilteredEvents.length} event{pickerFilteredEvents.length === 1 ? "" : "s"} ·{" "}
+                <strong>{pickerDraftIds.length}</strong> selected
+              </span>
+              <div className="event-picker-toolbar-actions">
+                <button
+                  type="button"
+                  className="button-outline"
+                  disabled={!pickerFilteredEvents.length}
+                  onClick={() =>
+                    setPickerDraftIds((prev) => [
+                      ...new Set([...prev, ...pickerFilteredEvents.map((e) => e.id)]),
+                    ])
+                  }
+                >
+                  Select All Shown
+                </button>
+                <button
+                  type="button"
+                  className="button-outline"
+                  disabled={!pickerFilteredEvents.some((e) => pickerDraftIds.includes(e.id))}
+                  onClick={() => {
+                    const shownIds = new Set(pickerFilteredEvents.map((e) => e.id));
+                    setPickerDraftIds((prev) => prev.filter((id) => !shownIds.has(id)));
+                  }}
+                >
+                  Deselect Shown
+                </button>
+                <button
+                  type="button"
+                  className="button-outline"
+                  disabled={!pickerDraftIds.length}
+                  onClick={() => setPickerDraftIds([])}
+                >
+                  Clear All
+                </button>
+              </div>
+            </div>
+
+            <div className="event-picker-list">
+              {pickerFilteredEvents.length ? (
+                pickerFilteredEvents.map((ev) => {
+                  const checked = pickerDraftIds.includes(ev.id);
+                  const currentCoord = ev.coordinatorid
+                    ? coordinatorNamesById.get(ev.coordinatorid)
+                    : null;
+                  return (
+                    <label
+                      key={ev.id}
+                      className={checked ? "event-picker-item checked" : "event-picker-item"}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(change) =>
+                          setPickerDraftIds((prev) =>
+                            change.target.checked
+                              ? [...prev, ev.id]
+                              : prev.filter((id) => id !== ev.id),
+                          )
+                        }
+                      />
+                      <span className="event-picker-item-body">
+                        <strong>{ev.title}</strong>
+                        <small>
+                          <span className="event-picker-tag">{ev.division}</span>
+                          {ev.sport_name && <span className="event-picker-tag sport">{ev.sport_name}</span>}
+                          {ev.sport_category && <span>{ev.sport_category}</span>}
+                          {currentCoord && (
+                            <span className="event-picker-assigned">· Currently: {currentCoord}</span>
+                          )}
+                        </small>
+                      </span>
+                    </label>
+                  );
+                })
+              ) : (
+                <p className="empty">No events match the current filter.</p>
+              )}
+            </div>
+
+            <div className="event-picker-footer">
+              <button
+                type="button"
+                className="button-outline"
+                onClick={() => setEventPickerReq(null)}
+              >
+                Cancel
+              </button>
+              <button type="button" onClick={saveEventPicker}>
+                <i className="bi bi-check2" /> Apply Selection ({pickerDraftIds.length})
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1459,6 +1724,7 @@ function CoordinatorAdmin({
           </form>
         </div>
       )}
+
 
       <div className="staff-table-card">
         <table className="staff-responsive-table coordinator-admin-table">
