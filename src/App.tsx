@@ -471,6 +471,7 @@ export default function App() {
         data={data}
         path={path}
         admin={admin}
+        profile={profile}
         navigate={navigate}
       />
     );

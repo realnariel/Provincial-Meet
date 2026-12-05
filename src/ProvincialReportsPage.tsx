@@ -13,6 +13,7 @@ import {
   DIVISIONS,
   SPORTS_CATEGORIES,
   winnerNames,
+  type Coordinator,
   type DivisionFilter,
   type MeetEvent,
   type Qualifier,
@@ -1276,7 +1277,15 @@ function PendingTable({ events }: { events: MeetEvent[] }) {
   );
 }
 
-function QualifierReport({ data, navigate }: { data: AppData; navigate: Nav }) {
+function QualifierReport({
+  data,
+  scopedEvents,
+  navigate,
+}: {
+  data: AppData;
+  scopedEvents: MeetEvent[];
+  navigate: Nav;
+}) {
   const [qualifiers, setQualifiers] = useState<Qualifier[]>([]);
   const [loadError, setLoadError] = useState("");
   const {
@@ -1300,8 +1309,8 @@ function QualifierReport({ data, navigate }: { data: AppData; navigate: Nav }) {
       );
   }, []);
   const eventById = useMemo(
-    () => new Map(data.events.map((event) => [event.id, event])),
-    [data.events],
+    () => new Map(scopedEvents.map((event) => [event.id, event])),
+    [scopedEvents],
   );
   const teamAcronyms = useMemo(
     () => new Map(data.teams.map((team) => [team.name, team.acronym] as const)),
@@ -1339,7 +1348,7 @@ function QualifierReport({ data, navigate }: { data: AppData; navigate: Nav }) {
   ];
   const sports = [
     ...new Set(
-      data.events
+      scopedEvents
         .map((event) => event.sport_name)
         .filter((value): value is string => Boolean(value)),
     ),
@@ -1359,7 +1368,7 @@ function QualifierReport({ data, navigate }: { data: AppData; navigate: Nav }) {
           label="Events"
           selected={draft.events}
           onChange={(values) => setDraft({ ...draft, events: values })}
-          options={data.events
+          options={scopedEvents
             .filter(
               (event) =>
                 !draft.sports.length ||
@@ -1380,6 +1389,7 @@ function QualifierReport({ data, navigate }: { data: AppData; navigate: Nav }) {
           options={[
             ...new Set(
               qualifiers
+                .filter((item) => eventById.has(item.event_id))
                 .map((item) => item.team)
                 .filter((value): value is string => Boolean(value)),
             ),
@@ -1770,9 +1780,11 @@ function QualifierSummary({ rows }: { rows: Qualifier[] }) {
 
 function EditQualifiersReport({
   data,
+  scopedEvents,
   navigate,
 }: {
   data: AppData;
+  scopedEvents: MeetEvent[];
   navigate: Nav;
 }) {
   const {
@@ -1789,7 +1801,7 @@ function EditQualifiersReport({
   const [busy, setBusy] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [newItem, setNewItem] = useState({
-    event_id: data.events[0]?.id ?? 0,
+    event_id: scopedEvents[0]?.id ?? 0,
     participant_name: "",
     team: "",
     role: "Athlete",
@@ -1805,8 +1817,8 @@ function EditQualifiersReport({
       );
   }, []);
   const eventById = useMemo(
-    () => new Map(data.events.map((event) => [event.id, event])),
-    [data.events],
+    () => new Map(scopedEvents.map((event) => [event.id, event])),
+    [scopedEvents],
   );
   const visible = rows.filter((item) => {
     const event = eventById.get(item.event_id);
@@ -1823,7 +1835,7 @@ function EditQualifiersReport({
   });
   const sports = [
     ...new Set(
-      data.events
+      scopedEvents
         .map((event) => event.sport_name)
         .filter((value): value is string => Boolean(value)),
     ),
@@ -1892,7 +1904,7 @@ function EditQualifiersReport({
                   })
                 }
               >
-                {data.events
+                {scopedEvents
                   .slice()
                   .sort(eventSort)
                   .map((item) => (
@@ -2014,7 +2026,7 @@ function EditQualifiersReport({
             label="Events"
             selected={draft.events}
             onChange={(values) => setDraft({ ...draft, events: values })}
-            options={data.events
+            options={scopedEvents
               .filter(
                 (event) =>
                   !draft.sports.length ||
@@ -2177,7 +2189,7 @@ function EditQualifiersReport({
                       update(item.id, { event_id: Number(event.target.value) })
                     }
                   >
-                    {data.events
+                    {scopedEvents
                       .slice()
                       .sort(eventSort)
                       .map((value) => (
@@ -2623,15 +2635,26 @@ export function ProvincialReportsPage({
   data,
   path,
   admin,
+  profile,
   navigate,
 }: {
   data: AppData;
   path: string;
   admin: boolean;
+  profile: Coordinator | null;
   navigate: Nav;
 }) {
   const slug = path.split("/")[2] as Report;
   const report: Report = slug in reportNames ? slug : "general";
+  const scopedEvents = useMemo(
+    () =>
+      admin
+        ? data.events
+        : data.events.filter(
+            (event) => profile && event.coordinatorid === profile.id,
+          ),
+    [data.events, admin, profile],
+  );
   if (
     !admin &&
     !["qualifiers", "edit-qualifiers", "players", "player-events"].includes(
@@ -2651,9 +2674,17 @@ export function ProvincialReportsPage({
       ) : report === "results" || report === "pending" ? (
         <StandardReport data={data} report={report} navigate={navigate} />
       ) : report === "qualifiers" ? (
-        <QualifierReport data={data} navigate={navigate} />
+        <QualifierReport
+          data={data}
+          scopedEvents={scopedEvents}
+          navigate={navigate}
+        />
       ) : report === "edit-qualifiers" ? (
-        <EditQualifiersReport data={data} navigate={navigate} />
+        <EditQualifiersReport
+          data={data}
+          scopedEvents={scopedEvents}
+          navigate={navigate}
+        />
       ) : (
         <PlayerReport
           data={data}
