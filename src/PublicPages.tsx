@@ -830,6 +830,39 @@ export function RankingsPage({
   );
 }
 
+const EVENT_DIVISION_ORDER = ["Elementary", "Secondary", "Paragames"] as const;
+
+function compareEventsByDivisionSportTitle(a: MeetEvent, b: MeetEvent): number {
+  const aDivIndex = EVENT_DIVISION_ORDER.indexOf(
+    a.division as (typeof EVENT_DIVISION_ORDER)[number],
+  );
+  const bDivIndex = EVENT_DIVISION_ORDER.indexOf(
+    b.division as (typeof EVENT_DIVISION_ORDER)[number],
+  );
+  const divDiff =
+    (aDivIndex === -1 ? EVENT_DIVISION_ORDER.length : aDivIndex) -
+    (bDivIndex === -1 ? EVENT_DIVISION_ORDER.length : bDivIndex);
+  if (divDiff !== 0) return divDiff;
+  const divCompare = a.division.localeCompare(b.division, undefined, {
+    numeric: true,
+    sensitivity: "base",
+  });
+  if (divCompare !== 0) return divCompare;
+
+  const sportCompare = (a.sport_name ?? "").localeCompare(
+    b.sport_name ?? "",
+    undefined,
+    { numeric: true, sensitivity: "base" },
+  );
+  if (sportCompare !== 0) return sportCompare;
+
+  const titleCompare = a.title.localeCompare(b.title, undefined, {
+    numeric: true,
+    sensitivity: "base",
+  });
+  return titleCompare !== 0 ? titleCompare : a.id - b.id;
+}
+
 export function EventsPage({
   data,
   profile,
@@ -894,16 +927,18 @@ export function EventsPage({
           isCoordinatorAssigned(event, profile.id, data.eventCoordinators),
         )
       : data.events;
-  const filtered = scopedEvents.filter((event) => {
-    const search = `${event.title} ${event.sport_name ?? ""}`.toLowerCase();
-    return (
-      search.includes(query.toLowerCase()) &&
-      (sport === "All Sports" || event.sport_name === sport) &&
-      (category === "All Categories" || event.sport_category === category) &&
-      (division === "Overall" || event.division === division) &&
-      (status === "All Statuses" || event.status === status)
-    );
-  });
+  const filtered = scopedEvents
+    .filter((event) => {
+      const search = `${event.title} ${event.sport_name ?? ""}`.toLowerCase();
+      return (
+        search.includes(query.toLowerCase()) &&
+        (sport === "All Sports" || event.sport_name === sport) &&
+        (category === "All Categories" || event.sport_category === category) &&
+        (division === "Overall" || event.division === division) &&
+        (status === "All Statuses" || event.status === status)
+      );
+    })
+    .sort(compareEventsByDivisionSportTitle);
   const finished = data.events.filter(
     (event) => event.status === "Completed",
   ).length;
@@ -1039,7 +1074,7 @@ export function EventsPage({
         role="group"
         aria-label="Event division"
       >
-        {["Overall", "Elementary", "Secondary", "Paragames"].map((value) => (
+        {["Overall", ...EVENT_DIVISION_ORDER].map((value) => (
           <button
             key={value}
             type="button"
