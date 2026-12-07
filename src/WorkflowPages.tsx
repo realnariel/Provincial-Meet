@@ -176,6 +176,101 @@ function WinnerNameField({
   );
 }
 
+function SchoolField({
+  id,
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  options: string[];
+  onChange: (value: string) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const listId = `${id}-suggestions`;
+  const query = value.trim().toLocaleLowerCase();
+  const matches = open && query.length >= 2
+    ? options.filter((name) => name.toLocaleLowerCase().includes(query) && name.toLocaleLowerCase() !== query).slice(0, 8)
+    : [];
+
+  function choose(name: string) {
+    onChange(name);
+    setOpen(false);
+    setActive(-1);
+    requestAnimationFrame(() => {
+      input.current?.focus();
+    });
+  }
+
+  return (
+    <div className="winner-name-field school-name-field" onBlur={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+    }}>
+      <input
+        id={id}
+        ref={input}
+        aria-label={label}
+        placeholder="School name"
+        value={value}
+        aria-autocomplete="list"
+        aria-controls={listId}
+        aria-activedescendant={active >= 0 && matches[active] ? `${listId}-${active}` : undefined}
+        onChange={(event) => {
+          onChange(event.target.value);
+          setActive(-1);
+          setOpen(true);
+        }}
+        onFocus={() => {
+          setActive(-1);
+          setOpen(true);
+        }}
+        onClick={() => {
+          setActive(-1);
+          setOpen(true);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            setOpen(false);
+            setActive(-1);
+            return;
+          }
+          if (!matches.length) return;
+          if ((event.key === "Tab" || event.key === "Enter") && active >= 0) {
+            event.preventDefault();
+            choose(matches[active]);
+          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            setActive((index) => (index + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length);
+          }
+        }}
+      />
+      {matches.length > 0 && (
+        <div id={listId} className="winner-name-suggestions" role="listbox" aria-label="Recorded school names">
+          {matches.map((name, index) => (
+            <button
+              key={name}
+              id={`${listId}-${index}`}
+              type="button"
+              role="option"
+              aria-selected={active === index}
+              className={active === index ? "active" : ""}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => choose(name)}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Unavailable({ navigate, message = "You may submit results only for events assigned to you." }: { navigate: Nav; message?: string }) {
   return (
     <section className="panel state-message">
@@ -441,6 +536,7 @@ export function DelegationPage({
 }) {
   const event = data.events.find((item) => item.id === eventId);
   const allowed = accessAllowed(event, profile, data.eventCoordinators) && event?.status === "Completed";
+  const [allQualifiers, setAllQualifiers] = useState<Qualifier[]>([]);
   const [participants, setParticipants] = useState<Qualifier[]>([]);
   const [form, setForm] = useState(blankParticipant);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -449,9 +545,20 @@ export function DelegationPage({
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const candidates = useMemo(() => event ? winnerCandidates(data, event) : [], [data, event]);
+  const schoolOptions = useMemo(() => {
+    const names = new Map<string, string>();
+    for (const row of [...allQualifiers, ...participants]) {
+      const school = row.school?.trim().replace(/\s+/g, " ");
+      if (!school) continue;
+      const key = school.toLocaleLowerCase();
+      if (!names.has(key)) names.set(key, school);
+    }
+    return [...names.values()].sort((a, b) => a.localeCompare(b));
+  }, [allQualifiers, participants]);
 
   async function reload() {
     const rows = await loadQualifiers();
+    setAllQualifiers(rows);
     setParticipants(rows.filter((row) => row.event_id === eventId));
   }
 
@@ -510,8 +617,12 @@ export function DelegationPage({
         <DistrictField team={participant.team} teams={data.teams} value={participant.specific_district ?? ""}
           onChange={(value) => updateParticipant(participant.id, "specific_district", value)} label={`District for ${participant.participant_name}`} />
       </label>
-      <label><span>School</span><input value={participant.school ?? ""} placeholder="School name"
-        onChange={(change) => updateParticipant(participant.id, "school", change.target.value)} /></label>
+      <div className="delegation-card-field">
+        <label htmlFor={`card-school-${participant.id}`}>School</label>
+        <SchoolField id={`card-school-${participant.id}`} label={`School for ${participant.participant_name}`}
+          value={participant.school ?? ""} options={schoolOptions}
+          onChange={(value) => updateParticipant(participant.id, "school", value)} />
+      </div>
       <label><span>Role</span><select value={participant.role ?? "Athlete"}
         onChange={(change) => updateParticipant(participant.id, "role", change.target.value)}>
         {['Athlete', 'Coach', 'Assistant Coach', 'Chaperon'].map((role) => <option key={role}>{role}</option>)}
@@ -560,10 +671,10 @@ export function DelegationPage({
               <span>District</span><DistrictField team={form.team} teams={data.teams} value={form.specific_district}
                 onChange={(value) => setForm({ ...form, specific_district: value })} label="District" />
             </label>
-            <label className="delegation-location-field"><span>School</span>
-              <input placeholder="School name" value={form.school}
-                onChange={(change) => setForm({ ...form, school: change.target.value })} />
-            </label>
+            <div className="delegation-location-field"><span>School</span>
+              <SchoolField id="add-participant-school" label="School" value={form.school} options={schoolOptions}
+                onChange={(value) => setForm({ ...form, school: value })} />
+            </div>
             <label><span className="sr-only">T-shirt size</span><select value={form.tshirt_size}
               onChange={(change) => setForm({ ...form, tshirt_size: change.target.value })}>
               <option value="">T-Shirt Size</option>
@@ -634,8 +745,9 @@ export function DelegationPage({
                 <td><select value={participant.team ?? ""} onChange={(change) => updateParticipant(participant.id, "team", change.target.value)}><option value="">Select team</option>{data.teams.map((team) => <option key={team.id} value={team.name}>{team.acronym}</option>)}</select></td>
                 <td><DistrictField team={participant.team} teams={data.teams} value={participant.specific_district ?? ""}
                   onChange={(value) => updateParticipant(participant.id, "specific_district", value)} label={`District for ${participant.participant_name}`} /></td>
-                <td><input aria-label={`School for ${participant.participant_name}`} placeholder="School name" value={participant.school ?? ""}
-                  onChange={(change) => updateParticipant(participant.id, "school", change.target.value)} /></td>
+                <td><SchoolField id={`table-school-${participant.id}`} label={`School for ${participant.participant_name}`}
+                  value={participant.school ?? ""} options={schoolOptions}
+                  onChange={(value) => updateParticipant(participant.id, "school", value)} /></td>
                 <td><select value={participant.role ?? "Athlete"} onChange={(change) => updateParticipant(participant.id, "role", change.target.value)}>{['Athlete', 'Coach', 'Assistant Coach', 'Chaperon'].map((role) => <option key={role}>{role}</option>)}</select></td>
                 <td><select value={participant.tshirt_size ?? ""} onChange={(change) => updateParticipant(participant.id, "tshirt_size", change.target.value)}><option value="">—</option>{TSHIRT_SIZES.map((size) => <option key={size}>{size}</option>)}</select></td>
                 <td><input aria-label={`Shoe size for ${participant.participant_name}`} placeholder="Optional" value={participant.shoe_size ?? ""}
