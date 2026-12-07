@@ -10,7 +10,15 @@ import {
 } from "./data";
 import { MEDALS, eventAwards } from "./awards";
 import { districtsForTeam } from "./districts";
-import { winnerNames, type Coordinator, type Medal, type MeetEvent, type Qualifier } from "./types";
+import {
+  isCoordinatorAssigned,
+  winnerNames,
+  type Coordinator,
+  type EventCoordinator,
+  type Medal,
+  type MeetEvent,
+  type Qualifier,
+} from "./types";
 
 type Nav = (path: string) => void;
 
@@ -37,8 +45,16 @@ function displayDate(value: string | null) {
   }).format(date);
 }
 
-function accessAllowed(event: MeetEvent | undefined, profile: Coordinator) {
-  return Boolean(event && (profile.is_admin || event.coordinatorid === profile.id));
+function accessAllowed(
+  event: MeetEvent | undefined,
+  profile: Coordinator,
+  eventCoordinators: EventCoordinator[],
+) {
+  return Boolean(
+    event &&
+      (profile.is_admin ||
+        isCoordinatorAssigned(event, profile.id, eventCoordinators)),
+  );
 }
 
 function winnerNameOptions(data: AppData) {
@@ -194,7 +210,7 @@ export function OfficialScoringPage({
     setDrafts(initialAwardDrafts(data, data.events.find((item) => item.id === eventId)));
   }, [eventId]);
 
-  if (!accessAllowed(event, profile) || !event) return <Unavailable navigate={navigate} />;
+  if (!accessAllowed(event, profile, data.eventCoordinators) || !event) return <Unavailable navigate={navigate} />;
 
   async function run(action: () => Promise<void>, success: string) {
     setBusy(true);
@@ -421,7 +437,7 @@ export function DelegationPage({
   navigate: Nav;
 }) {
   const event = data.events.find((item) => item.id === eventId);
-  const allowed = accessAllowed(event, profile) && event?.status === "Completed";
+  const allowed = accessAllowed(event, profile, data.eventCoordinators) && event?.status === "Completed";
   const [participants, setParticipants] = useState<Qualifier[]>([]);
   const [form, setForm] = useState(blankParticipant);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);

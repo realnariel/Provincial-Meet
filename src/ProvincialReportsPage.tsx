@@ -11,6 +11,7 @@ import { MEET_DATE, MEET_VENUE } from "./meet-config";
 import {
   compareMedals,
   DIVISIONS,
+  isCoordinatorAssigned,
   SPORTS_CATEGORIES,
   winnerNames,
   type Coordinator,
@@ -2651,9 +2652,11 @@ export function ProvincialReportsPage({
       admin
         ? data.events
         : data.events.filter(
-            (event) => profile && event.coordinatorid === profile.id,
+            (event) =>
+              profile &&
+              isCoordinatorAssigned(event, profile.id, data.eventCoordinators),
           ),
-    [data.events, admin, profile],
+    [data.events, data.eventCoordinators, admin, profile],
   );
   if (
     !admin &&

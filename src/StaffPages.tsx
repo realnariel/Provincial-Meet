@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import type { AppData } from "./App";
 import {
+  assignCoordinatorToEvents,
   bulkAddQualifiers,
   bulkDeleteQualifiers,
   loadCoordinatorRequests,
@@ -10,15 +11,19 @@ import {
   removeEvent,
   removeQualifier,
   saveEvent,
+  saveEventCoordinatorAssignments,
   saveQualifier,
 } from "./data";
 import { requireSupabase, supabase, usernameEmail } from "./supabase";
 import {
   DIVISIONS,
+  eventCoordinatorIds,
+  isCoordinatorAssigned,
   SPORTS_CATEGORIES,
   type Coordinator,
   type CoordinatorRequest,
   type Division,
+  type EventCoordinator,
   type MeetEvent,
   type Qualifier,
 } from "./types";
@@ -30,7 +35,7 @@ const blankEvent = {
   sport_category: "Boys",
   event_category: "Individual",
   division: "Secondary" as Division,
-  coordinatorid: null as number | null,
+  coordinator_ids: [] as number[],
   status: "Pending" as MeetEvent["status"],
 };
 
@@ -491,6 +496,7 @@ export function ManagePage({
         loadError={error}
         reload={async () => setCoordinators(await loadCoordinators())}
         events={data.events}
+        eventCoordinators={data.eventCoordinators}
         refreshEvents={refresh}
       />
     );
@@ -534,11 +540,17 @@ function EventManagement({
   const [search, setSearch] = useState("");
   const [divisionFilter, setDivisionFilter] = useState("All Divisions");
   const [sportFilter, setSportFilter] = useState("All Sports");
-  const [assignmentValues, setAssignmentValues] = useState<Record<number, string>>({});
+  const [coordPickerEvent, setCoordPickerEvent] = useState<MeetEvent | null>(null);
+  const [coordPickerSearch, setCoordPickerSearch] = useState("");
+  const [coordPickerDraftIds, setCoordPickerDraftIds] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState(loadError);
   const editorRef = useRef<HTMLDivElement>(null);
+  const coordinatorById = useMemo(
+    () => new Map(coordinators.map((c) => [c.id, c])),
+    [coordinators],
+  );
   const sports = useMemo(
     () => [...new Set(data.events.map((item) => item.sport_name).filter((value): value is string => Boolean(value)))].sort(),
     [data.events],
@@ -546,12 +558,12 @@ function EventManagement({
   const visible = useMemo(() => {
     const query = search.trim().toLowerCase();
     return data.events.filter((event) => {
-      if (!admin && event.coordinatorid !== profile.id) return false;
+      if (!admin && !isCoordinatorAssigned(event, profile.id, data.eventCoordinators)) return false;
       if (divisionFilter !== "All Divisions" && event.division !== divisionFilter) return false;
       if (sportFilter !== "All Sports" && event.sport_name !== sportFilter) return false;
       return !query || `${event.title} ${event.sport_name ?? ""}`.toLowerCase().includes(query);
     });
-  }, [data.events, admin, profile.id, search, divisionFilter, sportFilter]);
+  }, [data.events, data.eventCoordinators, admin, profile.id, search, divisionFilter, sportFilter]);
 
   useEffect(() => {
     const saved = sessionStorage.getItem(MANAGE_FILTERS_KEY);
@@ -583,7 +595,7 @@ function EventManagement({
       sport_category: event.sport_category ?? "Boys",
       event_category: event.event_category ?? "Individual",
       division: event.division,
-      coordinatorid: event.coordinatorid,
+      coordinator_ids: eventCoordinatorIds(event, data.eventCoordinators),
       status: event.status,
     } : { ...blankEvent });
     setEditorOpen(true);
@@ -619,38 +631,47 @@ function EventManagement({
     try {
       await removeEvent(event.id);
       await refresh();
-      setAssignmentValues((current) => {
-        const next = { ...current };
-        delete next[event.id];
-        return next;
-      });
       if (selected?.id === event.id) { setSelected(null); setEditorOpen(false); }
+      if (coordPickerEvent?.id === event.id) setCoordPickerEvent(null);
       setNotice("Event deleted.");
     } catch (cause) { setError(message(cause)); }
     finally { setBusy(false); }
   }
-  async function saveAssignments() {
+  function openCoordPicker(event: MeetEvent) {
+    setCoordPickerEvent(event);
+    setCoordPickerSearch("");
+    setCoordPickerDraftIds(eventCoordinatorIds(event, data.eventCoordinators));
+  }
+  async function saveCoordPicker() {
+    if (!coordPickerEvent) return;
     setBusy(true);
     setError("");
     setNotice("");
     try {
-      const changes = Object.entries(assignmentValues);
-      const { error: updateError } = await requireSupabase()
-        .rpc("prov_set_event_assignments", {
-          p_assignments: changes.map(([id, value]) => ({
-            event_id: Number(id), coordinator_id: value ? Number(value) : null,
-          })),
-        });
-      if (updateError) throw updateError;
+      await saveEventCoordinatorAssignments([
+        { event_id: coordPickerEvent.id, coordinator_ids: coordPickerDraftIds },
+      ]);
       await refresh();
-      setAssignmentValues({});
-      setNotice(`${changes.length} assignment(s) saved.`);
+      setNotice(
+        `Updated coordinators for ${coordPickerEvent.title} (${coordPickerDraftIds.length} assigned).`,
+      );
+      setCoordPickerEvent(null);
     } catch (cause) {
       setError(message(cause));
     } finally {
       setBusy(false);
     }
   }
+  const filteredCoordinatorsForPicker = useMemo(() => {
+    const q = coordPickerSearch.trim().toLowerCase();
+    return coordinators
+      .filter(
+        (c) =>
+          !q ||
+          `${c.fullname} ${c.username} ${c.email ?? ""}`.toLowerCase().includes(q),
+      )
+      .sort((a, b) => a.fullname.localeCompare(b.fullname));
+  }, [coordinators, coordPickerSearch]);
   return (
     <section className="panel staff-admin-page">
       <div className="staff-page-header">
@@ -676,7 +697,36 @@ function EventManagement({
               <label>Category<select value={form.sport_category} onChange={(event) => setForm({ ...form, sport_category: event.target.value })}>{SPORTS_CATEGORIES.map((value) => <option key={value}>{value}</option>)}</select></label>
             </div>
             <div className="form-two">
-              <label>Assigned Coordinator<select value={form.coordinatorid ?? ""} onChange={(event) => setForm({ ...form, coordinatorid: event.target.value ? Number(event.target.value) : null })}><option value="">Unassigned</option>{coordinators.map((item) => <option key={item.id} value={item.id}>{item.fullname}</option>)}</select></label>
+              <div className="event-coord-checklist-field">
+                <span>Assigned Coordinators ({form.coordinator_ids.length} selected)</span>
+                <div className="event-coord-checklist" role="group" aria-label="Assigned Coordinators">
+                  {coordinators.length ? (
+                    coordinators.map((item) => {
+                      const checked = form.coordinator_ids.includes(item.id);
+                      return (
+                        <label key={item.id} className={checked ? "checked" : ""}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setForm((prev) => ({
+                                ...prev,
+                                coordinator_ids: e.target.checked
+                                  ? [...prev.coordinator_ids, item.id]
+                                  : prev.coordinator_ids.filter((id) => id !== item.id),
+                              }))
+                            }
+                          />
+                          <span>{item.fullname}</span>
+                          <small>@{item.username}</small>
+                        </label>
+                      );
+                    })
+                  ) : (
+                    <span className="muted-dash">No coordinators available.</span>
+                  )}
+                </div>
+              </div>
               <label>Status<select value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value as MeetEvent["status"] })}><option>Pending</option><option>Completed</option></select></label>
             </div>
             <div className="button-row"><button disabled={busy}>{busy ? "Saving…" : selected ? "Save Changes" : "Create Event"}</button><button type="button" className="button-outline" onClick={() => setEditorOpen(false)}>Cancel</button></div>
@@ -690,26 +740,183 @@ function EventManagement({
         <label><span>Sport</span><select value={sportFilter} onChange={(event) => setSportFilter(event.target.value)}><option>All Sports</option>{sports.map((value) => <option key={value}>{value}</option>)}</select></label>
         <button type="button" className="button-outline staff-reset-button" onClick={resetFilters}><i className="bi bi-arrow-counterclockwise" /> Reset</button>
       </div>
-      <p className="staff-result-count">Showing {visible.length} of {admin ? data.events.length : data.events.filter((item) => item.coordinatorid === profile.id).length} events</p>
+      <p className="staff-result-count">Showing {visible.length} of {admin ? data.events.length : data.events.filter((item) => isCoordinatorAssigned(item, profile.id, data.eventCoordinators)).length} events</p>
       <div className="staff-table-card">
         <table className="staff-responsive-table event-admin-table">
           <thead>
-            <tr><th>Classification</th><th>Event Title</th>{admin && <th>Assigned Coordinator</th>}<th>Action</th></tr>
+            <tr><th>Classification</th><th>Event Title</th>{admin && <th>Assigned Coordinators</th>}<th>Action</th></tr>
           </thead>
           <tbody>
-            {visible.map((event) => (
+            {visible.map((event) => {
+              const assignedIds = eventCoordinatorIds(event, data.eventCoordinators);
+              const assignedCoords = assignedIds
+                .map((id) => coordinatorById.get(id))
+                .filter((c): c is Coordinator => Boolean(c));
+              return (
               <tr key={event.id}>
                 <td data-label="Classification"><div className="staff-badge-stack"><span className="staff-division-badge">{event.division}</span><span>{event.sport_name || "No sport"}</span></div></td>
                 <td data-label="Event Title"><strong className="staff-event-title">{event.title}</strong><small>{event.sport_category || "Open"} · {event.event_category || "Event"} · <span className={event.status === "Completed" ? "staff-status completed" : "staff-status"}>{event.status}</span></small></td>
-                {admin && <td data-label="Coordinator"><select aria-label={`Coordinator for ${event.title}`} value={assignmentValues[event.id] ?? String(event.coordinatorid ?? "")} onChange={(change) => setAssignmentValues({ ...assignmentValues, [event.id]: change.target.value })}><option value="">Unassigned</option>{coordinators.map((item) => <option key={item.id} value={item.id}>{item.fullname}</option>)}</select></td>}
+                {admin && (
+                  <td data-label="Coordinators">
+                    <div className="event-assigned-cell">
+                      <div className="event-assigned-chips">
+                        {assignedCoords.length ? (
+                          assignedCoords.map((coord) => (
+                            <span key={coord.id} className="event-coord-chip">
+                              {coord.fullname}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="muted-dash">Unassigned</span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="event-coord-edit-btn"
+                        disabled={busy}
+                        onClick={() => openCoordPicker(event)}
+                        aria-label={`Assign coordinators for ${event.title}`}
+                      >
+                        <i className="bi bi-person-plus-fill" />{" "}
+                        {assignedCoords.length ? `Edit (${assignedCoords.length})` : "Assign"}
+                      </button>
+                    </div>
+                  </td>
+                )}
                 <td data-label="Action"><div className="staff-actions"><button type="button" className="staff-icon-button edit" onClick={() => admin ? openEditor(event) : navigate(`/scoring/${event.id}`)} aria-label={admin ? `Edit ${event.title}` : `Enter results for ${event.title}`}><i className={admin ? "bi bi-pencil-square" : "bi bi-trophy"} /></button>{admin && <button type="button" className="staff-icon-button delete" disabled={busy} onClick={() => void deleteEvent(event)} aria-label={`Delete ${event.title}`}><i className="bi bi-trash3" /></button>}</div></td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>
       {!visible.length && <p className="empty">No events match the selected filters.</p>}
-      {admin && <div className="staff-save-row"><button disabled={busy || !Object.keys(assignmentValues).length} onClick={() => void saveAssignments()}><i className="bi bi-floppy" /> {busy ? "Saving…" : `Save Coordinator Assignments${Object.keys(assignmentValues).length ? ` (${Object.keys(assignmentValues).length})` : ""}`}</button></div>}
+
+      {coordPickerEvent && (
+        <div
+          className="event-picker-backdrop"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setCoordPickerEvent(null);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setCoordPickerEvent(null);
+          }}
+        >
+          <div
+            className="event-picker-modal coord-picker-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="coord-picker-title"
+          >
+            <div className="event-picker-header">
+              <div>
+                <h2 id="coord-picker-title">Assign Coordinators</h2>
+                <p>
+                  <strong>{coordPickerEvent.title}</strong> · {coordPickerEvent.division}
+                  {coordPickerEvent.sport_name ? ` · ${coordPickerEvent.sport_name}` : ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="staff-close-button"
+                onClick={() => setCoordPickerEvent(null)}
+                aria-label="Close coordinator selector"
+              >
+                <i className="bi bi-x-lg" />
+              </button>
+            </div>
+
+            <div className="event-picker-filters coord-picker-filters">
+              <label className="event-picker-search">
+                <span className="sr-only">Search coordinators</span>
+                <i className="bi bi-search" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={coordPickerSearch}
+                  onChange={(e) => setCoordPickerSearch(e.target.value)}
+                  placeholder="Search coordinator name, username, or email…"
+                  autoFocus
+                />
+              </label>
+            </div>
+
+            <div className="event-picker-toolbar">
+              <span>
+                <strong>{coordPickerDraftIds.length}</strong> coordinator
+                {coordPickerDraftIds.length === 1 ? "" : "s"} selected
+              </span>
+              <div className="event-picker-toolbar-actions">
+                <button
+                  type="button"
+                  className="button-outline"
+                  disabled={!coordPickerDraftIds.length}
+                  onClick={() => setCoordPickerDraftIds([])}
+                >
+                  Clear All
+                </button>
+              </div>
+            </div>
+
+            <div className="event-picker-list">
+              {filteredCoordinatorsForPicker.length ? (
+                filteredCoordinatorsForPicker.map((coord) => {
+                  const checked = coordPickerDraftIds.includes(coord.id);
+                  return (
+                    <label
+                      key={coord.id}
+                      className={checked ? "event-picker-item checked" : "event-picker-item"}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(change) =>
+                          setCoordPickerDraftIds((prev) =>
+                            change.target.checked
+                              ? [...prev, coord.id]
+                              : prev.filter((id) => id !== coord.id),
+                          )
+                        }
+                      />
+                      <span className="event-picker-item-body">
+                        <strong>{coord.fullname}</strong>
+                        <small>
+                          <span>@{coord.username}</span>
+                          {coord.email && <span>· {coord.email}</span>}
+                          <span className="event-picker-tag">
+                            {coord.is_admin ? "Administrator" : "Coordinator"}
+                          </span>
+                        </small>
+                      </span>
+                    </label>
+                  );
+                })
+              ) : (
+                <p className="empty">No coordinators match your search.</p>
+              )}
+            </div>
+
+            <div className="event-picker-footer">
+              <button
+                type="button"
+                className="button-outline"
+                disabled={busy}
+                onClick={() => setCoordPickerEvent(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void saveCoordPicker()}
+              >
+                <i className="bi bi-check2" />{" "}
+                {busy ? "Saving…" : `Save Assignments (${coordPickerDraftIds.length})`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
@@ -719,12 +926,14 @@ function CoordinatorAdmin({
   loadError,
   reload,
   events = [],
+  eventCoordinators = [],
   refreshEvents,
 }: {
   coordinators: Coordinator[];
   loadError: string;
   reload: () => Promise<void>;
   events?: MeetEvent[];
+  eventCoordinators?: EventCoordinator[];
   refreshEvents?: () => Promise<void>;
 }) {
   const [requests, setRequests] = useState<CoordinatorRequest[]>([]);
@@ -1064,31 +1273,14 @@ function CoordinatorAdmin({
         }
       }
 
-      // 5. Automatically assign matching events if coordinator id is available and events match
+      // 5. Automatically add this coordinator to all selected events (preserving existing co-coordinators)
       let assignedCount = 0;
       if (newCoordId && matchingEvents.length > 0) {
-        const assignmentBatch = matchingEvents.map((e) => ({
-          event_id: e.id,
-          coordinator_id: newCoordId,
-        }));
-
         try {
-          const { data: assignRes, error: rpcAssignErr } = await requireSupabase().rpc(
-            "prov_set_event_assignments",
-            { p_assignments: assignmentBatch },
+          assignedCount = await assignCoordinatorToEvents(
+            newCoordId,
+            matchingEvents.map((e) => e.id),
           );
-          if (rpcAssignErr) {
-            console.warn("RPC assign error, attempting direct update fallback:", rpcAssignErr);
-            const { error: dirErr } = await requireSupabase()
-              .from("prov_events")
-              .update({ coordinatorid: newCoordId })
-              .in("id", matchingEvents.map((e) => e.id));
-            if (!dirErr) {
-              assignedCount = matchingEvents.length;
-            }
-          } else {
-            assignedCount = typeof assignRes === "number" ? assignRes : matchingEvents.length;
-          }
         } catch (assignError) {
           console.error("Auto assignment failed:", assignError);
         }
@@ -1254,7 +1446,7 @@ function CoordinatorAdmin({
   async function deleteCoordinator(item: Coordinator) {
     if (
       !window.confirm(
-        `Delete coordinator account @${item.username} (${item.fullname})? All events assigned to this coordinator will be set back to Unassigned.`,
+        `Delete coordinator account @${item.username} (${item.fullname})? They will be removed from all assigned events.`,
       )
     )
       return;
@@ -1264,21 +1456,11 @@ function CoordinatorAdmin({
     try {
       const db = requireSupabase();
 
-      // 1. Explicitly reset all events assigned to this coordinator to Unassigned (null)
-      try {
-        await db
-          .from("prov_events")
-          .update({ coordinatorid: null })
-          .eq("coordinatorid", item.id);
-      } catch (unassignErr) {
-        console.warn("Pre-delete event unassignment note:", unassignErr);
-      }
-
-      // 2. Perform coordinator deletion via Edge function or RPC
+      // Perform coordinator deletion via Edge function or RPC (both preserve remaining co-coordinators)
       const success = await request(
         "delete",
         { id: item.id },
-        `Coordinator account @${item.username} deleted. All assigned events are now Unassigned.`,
+        `Coordinator account @${item.username} deleted.`,
       );
       if (!success) {
         const { error: rpcError } = await db.rpc(
@@ -1286,20 +1468,10 @@ function CoordinatorAdmin({
           { p_id: item.id },
         );
         if (rpcError) throw rpcError;
-        setNotice(
-          `Coordinator @${item.username} removed from directory. All assigned events are now Unassigned.`,
-        );
+        setNotice(`Coordinator @${item.username} removed from directory.`);
       }
 
-      // 3. Guarantee any remaining events are unassigned
-      try {
-        await db
-          .from("prov_events")
-          .update({ coordinatorid: null })
-          .eq("coordinatorid", item.id);
-      } catch {}
-
-      // 4. Reload coordinators and events so the UI updates immediately
+      // Reload coordinators and events so the UI updates immediately
       await Promise.all([
         reload(),
         refreshEvents ? refreshEvents() : Promise.resolve(),
@@ -1595,9 +1767,9 @@ function CoordinatorAdmin({
               {pickerFilteredEvents.length ? (
                 pickerFilteredEvents.map((ev) => {
                   const checked = pickerDraftIds.includes(ev.id);
-                  const currentCoord = ev.coordinatorid
-                    ? coordinatorNamesById.get(ev.coordinatorid)
-                    : null;
+                  const assignedNames = eventCoordinatorIds(ev, eventCoordinators)
+                    .map((id) => coordinatorNamesById.get(id))
+                    .filter((name): name is string => Boolean(name));
                   return (
                     <label
                       key={ev.id}
@@ -1620,8 +1792,10 @@ function CoordinatorAdmin({
                           <span className="event-picker-tag">{ev.division}</span>
                           {ev.sport_name && <span className="event-picker-tag sport">{ev.sport_name}</span>}
                           {ev.sport_category && <span>{ev.sport_category}</span>}
-                          {currentCoord && (
-                            <span className="event-picker-assigned">· Currently: {currentCoord}</span>
+                          {assignedNames.length > 0 && (
+                            <span className="event-picker-assigned">
+                              · Assigned: {assignedNames.join(", ")}
+                            </span>
                           )}
                         </small>
                       </span>
@@ -1911,7 +2085,9 @@ export function QualifiersPage({
   const eventId = Number(path.split("/")[2]);
   const event = data.events.find((item) => item.id === eventId);
   const allowed =
-    event && (profile.is_admin || event.coordinatorid === profile.id);
+    event &&
+    (profile.is_admin ||
+      isCoordinatorAssigned(event, profile.id, data.eventCoordinators));
   const [qualifiers, setQualifiers] = useState<Qualifier[]>([]);
   const [selected, setSelected] = useState<Qualifier | null>(null);
   const [form, setForm] = useState({

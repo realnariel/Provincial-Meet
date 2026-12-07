@@ -408,11 +408,43 @@ edgeRuntime.serve(async (request) => {
     if (id === profile.id)
       return json({ error: "You cannot delete your own account" }, 400);
 
-    // Set all events assigned to this coordinator back to Unassigned (null)
-    await admin
+    // Remove coordinator from multi-coordinator assignments and promote any remaining
+    // co-coordinator to prov_events.coordinatorid (or null if none remain).
+    try {
+      await admin
+        .from("prov_event_coordinators")
+        .delete()
+        .eq("coordinator_id", target.id);
+    } catch {
+      // Table may not exist on older deployments
+    }
+
+    const { data: primaryEvents } = await admin
       .from("prov_events")
-      .update({ coordinatorid: null })
+      .select("id")
       .eq("coordinatorid", target.id);
+
+    for (const ev of primaryEvents ?? []) {
+      let replacementId: number | null = null;
+      try {
+        const { data: nextCoord } = await admin
+          .from("prov_event_coordinators")
+          .select("coordinator_id")
+          .eq("event_id", ev.id)
+          .order("assigned_at", { ascending: true })
+          .limit(1)
+          .maybeSingle();
+        if (nextCoord?.coordinator_id) {
+          replacementId = nextCoord.coordinator_id as number;
+        }
+      } catch {
+        // Ignore if join table is absent
+      }
+      await admin
+        .from("prov_events")
+        .update({ coordinatorid: replacementId })
+        .eq("id", ev.id);
+    }
 
     // Delete coordinator record
     await admin

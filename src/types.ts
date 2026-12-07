@@ -28,6 +28,11 @@ export interface MeetEvent {
   last_updated_by: string | null
 }
 
+export interface EventCoordinator {
+  event_id: number
+  coordinator_id: number
+}
+
 export type Medal = 'Gold' | 'Silver' | 'Bronze'
 
 export interface EventAward {
@@ -100,4 +105,25 @@ export function winnerNames(value: string | null): string[] {
 
 export function compareMedals(a: { gold: number; silver: number; bronze: number }, b: { gold: number; silver: number; bronze: number }) {
   return b.gold - a.gold || b.silver - a.silver || b.bronze - a.bronze
+}
+
+export function eventCoordinatorIds(
+  event: Pick<MeetEvent, 'id' | 'coordinatorid'>,
+  eventCoordinators: EventCoordinator[] = [],
+): number[] {
+  const ids = new Set<number>()
+  if (event.coordinatorid !== null) ids.add(event.coordinatorid)
+  for (const link of eventCoordinators) {
+    if (link.event_id === event.id) ids.add(link.coordinator_id)
+  }
+  return [...ids]
+}
+
+export function isCoordinatorAssigned(
+  event: Pick<MeetEvent, 'id' | 'coordinatorid'> | undefined,
+  coordinatorId: number | null | undefined,
+  eventCoordinators: EventCoordinator[] = [],
+): boolean {
+  if (!event || !coordinatorId) return false
+  return eventCoordinatorIds(event, eventCoordinators).includes(coordinatorId)
 }

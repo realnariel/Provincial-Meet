@@ -5,6 +5,7 @@ import { MEET_DATE, MEET_OPENING_AT, MEET_VENUE } from "./meet-config";
 import {
   compareMedals,
   DIVISIONS,
+  isCoordinatorAssigned,
   SPORTS_CATEGORIES,
   winnerNames,
   type Coordinator,
@@ -760,7 +761,9 @@ export function EventsPage({
   }
   const scopedEvents =
     assignedOnly && profile
-      ? data.events.filter((event) => event.coordinatorid === profile.id)
+      ? data.events.filter((event) =>
+          isCoordinatorAssigned(event, profile.id, data.eventCoordinators),
+        )
       : data.events;
   const filtered = scopedEvents.filter((event) => {
     const search = `${event.title} ${event.sport_name ?? ""}`.toLowerCase();
@@ -1019,7 +1022,13 @@ export function EventsPage({
                 data={data}
                 navigate={navigate}
                 canEdit={Boolean(
-                  profile && (admin || event.coordinatorid === profile.id),
+                  profile &&
+                    (admin ||
+                      isCoordinatorAssigned(
+                        event,
+                        profile.id,
+                        data.eventCoordinators,
+                      )),
                 )}
               />
             ))}

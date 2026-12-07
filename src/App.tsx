@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import type { Session } from "@supabase/supabase-js";
 import { loadPublicData } from "./data";
 import { isConfigured, supabase } from "./supabase";
-import type { Coordinator, EventAward, MedalRow, MeetEvent, Team } from "./types";
+import type { Coordinator, EventAward, EventCoordinator, MedalRow, MeetEvent, Team } from "./types";
 import { HomePage, RankingsPage, EventsPage, TeamsPage } from "./PublicPages";
 
 const ProvincialReportsPage = lazy(() =>
@@ -28,9 +28,10 @@ export interface AppData {
   events: MeetEvent[];
   awards: EventAward[];
   tallies: MedalRow[];
+  eventCoordinators: EventCoordinator[];
 }
 
-const emptyData: AppData = { teams: [], events: [], awards: [], tallies: [] };
+const emptyData: AppData = { teams: [], events: [], awards: [], tallies: [], eventCoordinators: [] };
 
 function currentPath() {
   if (typeof window !== "undefined") {
@@ -230,6 +231,10 @@ export default function App() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    if (session?.user?.id) void refresh();
+  }, [session?.user?.id, refresh]);
 
   useEffect(() => {
     if (!isConfigured) return;

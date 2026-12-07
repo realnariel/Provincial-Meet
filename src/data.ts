@@ -3,6 +3,7 @@ import type {
   Coordinator,
   CoordinatorRequest,
   EventAward,
+  EventCoordinator,
   MedalRow,
   MeetEvent,
   Qualifier,
@@ -32,14 +33,37 @@ async function readAll<T>(
   return rows;
 }
 
+export async function loadEventCoordinators(): Promise<EventCoordinator[]> {
+  const db = requireSupabase();
+  const { data: sessionData } = await db.auth.getSession();
+  if (!sessionData.session) return [];
+  const rows: EventCoordinator[] = [];
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const { data, error } = await db
+      .from("prov_event_coordinators")
+      .select("event_id,coordinator_id")
+      .order("event_id")
+      .range(offset, offset + PAGE_SIZE - 1);
+    if (error) {
+      // Gracefully fall back to single-coordinator column if upgrade-multiple-coordinators.sql is not yet applied
+      return [];
+    }
+    const batch = (data ?? []) as EventCoordinator[];
+    rows.push(...batch);
+    if (batch.length < PAGE_SIZE) break;
+  }
+  return rows;
+}
+
 export async function loadPublicData() {
-  const [teams, events, awards, tallies] = await Promise.all([
+  const [teams, events, awards, tallies, eventCoordinators] = await Promise.all([
     readAll<Team>("prov_teams"),
     readAll<MeetEvent>("prov_events"),
     readAll<EventAward>("prov_event_awards"),
     readAll<MedalRow>("prov_medal_tallies", "*", "teamid"),
+    loadEventCoordinators(),
   ]);
-  return { teams, events, awards, tallies };
+  return { teams, events, awards, tallies, eventCoordinators };
 }
 
 export async function loadCoordinators(): Promise<Coordinator[]> {
@@ -134,24 +158,115 @@ export async function loadQualifiers(): Promise<Qualifier[]> {
   return readAll<Qualifier>("prov_qualifiers");
 }
 
+function isMissingFunctionError(error: { code?: string; message?: string } | null) {
+  if (!error) return false;
+  const msg = (error.message ?? "").toLowerCase();
+  return error.code === "PGRST202" || error.code === "42883" || msg.includes("could not find the function");
+}
+
+export async function saveEventCoordinatorAssignments(
+  assignments: { event_id: number; coordinator_ids: number[] }[],
+) {
+  if (!assignments.length) return 0;
+  const db = requireSupabase();
+  const cleaned = assignments.map((item) => ({
+    event_id: item.event_id,
+    coordinator_ids: [...new Set(item.coordinator_ids.filter((id) => Number.isInteger(id) && id > 0))],
+  }));
+  const { data, error } = await db.rpc("prov_set_event_coordinators", {
+    p_assignments: cleaned,
+  });
+  if (!error) {
+    return typeof data === "number" ? data : cleaned.length;
+  }
+  if (isMissingFunctionError(error)) {
+    if (cleaned.some((item) => item.coordinator_ids.length > 1)) {
+      throw new Error(
+        "Database upgrade required: run supabase/upgrade-multiple-coordinators.sql in Supabase SQL Editor to assign more than one coordinator per event.",
+      );
+    }
+    const { data: legacyData, error: legacyError } = await db.rpc(
+      "prov_set_event_assignments",
+      {
+        p_assignments: cleaned.map((item) => ({
+          event_id: item.event_id,
+          coordinator_id: item.coordinator_ids[0] ?? null,
+        })),
+      },
+    );
+    if (legacyError) throw legacyError;
+    return typeof legacyData === "number" ? legacyData : cleaned.length;
+  }
+  throw error;
+}
+
+export async function assignCoordinatorToEvents(
+  coordinatorId: number,
+  eventIds: number[],
+) {
+  const cleanIds = [...new Set(eventIds.filter((id) => Number.isInteger(id) && id > 0))];
+  if (!cleanIds.length) return 0;
+  const db = requireSupabase();
+  const { data, error } = await db.rpc("prov_assign_coordinator_to_events", {
+    p_coordinator_id: coordinatorId,
+    p_event_ids: cleanIds,
+  });
+  if (!error) {
+    return typeof data === "number" ? data : cleanIds.length;
+  }
+  if (isMissingFunctionError(error)) {
+    const { data: legacyData, error: legacyError } = await db.rpc(
+      "prov_set_event_assignments",
+      {
+        p_assignments: cleanIds.map((event_id) => ({
+          event_id,
+          coordinator_id: coordinatorId,
+        })),
+      },
+    );
+    if (legacyError) throw legacyError;
+    return typeof legacyData === "number" ? legacyData : cleanIds.length;
+  }
+  throw error;
+}
+
 export async function saveEvent(
-  event: Partial<MeetEvent> & Pick<MeetEvent, "title" | "division">,
+  event: Partial<MeetEvent> &
+    Pick<MeetEvent, "title" | "division"> & { coordinator_ids?: number[] },
 ) {
   const db = requireSupabase();
+  const coordinatorIds = event.coordinator_ids
+    ? [...new Set(event.coordinator_ids.filter((id) => Number.isInteger(id) && id > 0))]
+    : event.coordinatorid
+      ? [event.coordinatorid]
+      : [];
   const payload = {
     title: event.title.trim(),
     sport_name: event.sport_name?.trim() || null,
     sport_category: event.sport_category?.trim() || null,
     event_category: event.event_category?.trim() || null,
     division: event.division,
-    coordinatorid: event.coordinatorid ?? null,
+    coordinatorid: coordinatorIds[0] ?? null,
     status: event.status ?? "Pending",
   };
-  const query = event.id
-    ? db.from("prov_events").update(payload).eq("id", event.id)
-    : db.from("prov_events").insert(payload);
-  const { error } = await query;
-  if (error) throw error;
+  let savedId = event.id;
+  if (event.id) {
+    const { error } = await db.from("prov_events").update(payload).eq("id", event.id);
+    if (error) throw error;
+  } else {
+    const { data: inserted, error } = await db
+      .from("prov_events")
+      .insert(payload)
+      .select("id")
+      .single();
+    if (error) throw error;
+    savedId = inserted?.id;
+  }
+  if (savedId && event.coordinator_ids !== undefined) {
+    await saveEventCoordinatorAssignments([
+      { event_id: savedId, coordinator_ids: coordinatorIds },
+    ]);
+  }
 }
 
 export async function removeEvent(id: number) {
