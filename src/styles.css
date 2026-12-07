@@ -161,6 +161,42 @@
   overflow: hidden;
   border-radius: 14px;
 }
+.public-protected {
+  position: relative;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.public-protected * {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.public-obscured > .event-table-header,
+.public-obscured > .event-list,
+.public-obscured > .updates-sidebar-card,
+.public-obscured > .tally-board > :not(.public-shield-overlay):not(.public-print-blocked) {
+  filter: blur(14px);
+  opacity: 0.15;
+  pointer-events: none;
+}
+.public-shield-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 3rem 1.25rem;
+  border-radius: 14px;
+  background: rgba(244, 247, 243, 0.78);
+  color: #0b3f2e;
+  font-weight: 800;
+  text-align: center;
+}
+.public-print-blocked {
+  display: none;
+}
 .event-table-header,
 .events-page .event-card-summary {
   display: grid;
@@ -3076,5 +3112,19 @@ textarea:focus-visible {
   }
   .signatures {
     margin-top: 22mm;
+  }
+  .public-protected > .event-table-header,
+  .public-protected > .event-list,
+  .public-protected > .tally-board,
+  .public-protected > .updates-sidebar-card,
+  .public-shield-overlay {
+    display: none !important;
+  }
+  .public-print-blocked {
+    display: block !important;
+    grid-column: 1 / -1;
+    padding: 1rem;
+    border: 1px solid #d1d5db;
+    font-weight: 700;
   }
 }

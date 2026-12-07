@@ -394,7 +394,7 @@ export default function App() {
     );
   else if (path === "/") content = <HomePage data={data} navigate={navigate} />;
   else if (path === "/rankings")
-    content = <RankingsPage data={data} refresh={refresh} />;
+    content = <RankingsPage data={data} profile={profile} refresh={refresh} />;
   else if (path === "/events")
     content = (
       <EventsPage

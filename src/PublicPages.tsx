@@ -526,13 +526,121 @@ export function HomePage({ data, navigate }: { data: AppData; navigate: Nav }) {
   );
 }
 
+function usePublicContentShield(isProtected: boolean) {
+  const [screenObscured, setScreenObscured] = useState(false);
+  const printLockUntilRef = useRef(0);
+
+  useEffect(() => {
+    if (!isProtected) {
+      setScreenObscured(false);
+      return;
+    }
+    let timerId: number | undefined;
+    const scheduleRestore = () => {
+      if (timerId !== undefined) window.clearTimeout(timerId);
+      timerId = window.setTimeout(() => {
+        if (
+          !document.hidden &&
+          document.hasFocus() &&
+          Date.now() >= printLockUntilRef.current
+        ) {
+          setScreenObscured(false);
+        }
+      }, 1550);
+    };
+    const obscure = () => setScreenObscured(true);
+    const restore = () => {
+      if (
+        !document.hidden &&
+        document.hasFocus() &&
+        Date.now() >= printLockUntilRef.current
+      ) {
+        setScreenObscured(false);
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.hidden) obscure();
+      else restore();
+    };
+    const triggerPrintScreenShield = () => {
+      printLockUntilRef.current = Date.now() + 1500;
+      setScreenObscured(true);
+      navigator.clipboard?.writeText?.("").catch(() => {});
+      scheduleRestore();
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "PrintScreen") {
+        event.preventDefault();
+        triggerPrintScreenShield();
+        return;
+      }
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = event.key.toLowerCase();
+      if (key === "p" || key === "s" || key === "u") {
+        event.preventDefault();
+        return;
+      }
+      if (key === "c" || key === "x" || key === "a") {
+        const target = event.target;
+        const isFormControl =
+          target instanceof HTMLElement &&
+          ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
+        if (!isFormControl) {
+          event.preventDefault();
+        }
+      }
+    };
+    const handleKeyUp = (event: KeyboardEvent) => {
+      if (event.key === "PrintScreen") {
+        triggerPrintScreenShield();
+      }
+    };
+    window.addEventListener("blur", obscure);
+    window.addEventListener("focus", restore);
+    window.addEventListener("beforeprint", obscure);
+    window.addEventListener("afterprint", restore);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("keydown", handleKeyDown, true);
+    window.addEventListener("keyup", handleKeyUp, true);
+    return () => {
+      if (timerId !== undefined) window.clearTimeout(timerId);
+      window.removeEventListener("blur", obscure);
+      window.removeEventListener("focus", restore);
+      window.removeEventListener("beforeprint", obscure);
+      window.removeEventListener("afterprint", restore);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("keydown", handleKeyDown, true);
+      window.removeEventListener("keyup", handleKeyUp, true);
+    };
+  }, [isProtected]);
+
+  const preventDefault = (event: { preventDefault: () => void }) =>
+    event.preventDefault();
+
+  return {
+    isProtected,
+    isObscured: isProtected && screenObscured,
+    guardProps: isProtected
+      ? {
+          onCopy: preventDefault,
+          onCut: preventDefault,
+          onContextMenu: preventDefault,
+          onDragStart: preventDefault,
+        }
+      : {},
+  };
+}
+
 export function RankingsPage({
   data,
+  profile,
   refresh,
 }: {
   data: AppData;
+  profile: Coordinator | null;
   refresh: () => Promise<void>;
 }) {
+  const shield = usePublicContentShield(!profile);
   const [division, setDivision] = useState<DivisionFilter>(() => {
     const saved = sessionStorage.getItem("prov_rankings_division");
     return filters.includes(saved as DivisionFilter)
@@ -601,7 +709,12 @@ export function RankingsPage({
     .sort((a, b) => (b.updatedat ?? "").localeCompare(a.updatedat ?? ""))
     .slice(0, 8);
   return (
-    <div className="rankings-layout">
+    <div
+      className={`rankings-layout${shield.isProtected ? " public-protected" : ""}${
+        shield.isObscured ? " public-obscured" : ""
+      }`}
+      {...shield.guardProps}
+    >
       <section className="tally-board" ref={tallyBoardRef}>
         <div className="tally-board-controls">
           <DivisionTabs
@@ -662,6 +775,11 @@ export function RankingsPage({
         </p>
         <p className="tally-asof">◷ &nbsp; As of {lastUpdated(data.events)}</p>
         <MedalTable data={data} division={division} />
+        {shield.isObscured && isFullscreen && (
+          <div className="public-shield-overlay" role="status">
+            Rankings are hidden while the window is inactive or capture is triggered. Sign in to lift this restriction.
+          </div>
+        )}
       </section>
       <aside className="updates-sidebar-card">
         <div className="section-heading">
@@ -698,6 +816,16 @@ export function RankingsPage({
           <p className="empty">Awaiting news from ongoing match events...</p>
         )}
       </aside>
+      {shield.isObscured && !isFullscreen && (
+        <div className="public-shield-overlay" role="status">
+          Rankings are hidden while the window is inactive or capture is triggered. Sign in to lift this restriction.
+        </div>
+      )}
+      {shield.isProtected && (
+        <p className="public-print-blocked">
+          Printing public rankings is disabled. Please sign in to print.
+        </p>
+      )}
     </div>
   );
 }
@@ -721,6 +849,7 @@ export function EventsPage({
   const [status, setStatus] = useState(storedFilters.status);
   const [assignedOnly, setAssignedOnly] = useState(storedFilters.assignedOnly);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const shield = usePublicContentShield(!profile);
   useEffect(() => {
     window.sessionStorage.setItem(
       EVENT_FILTERS_KEY,
@@ -1007,7 +1136,12 @@ export function EventsPage({
         {filtered.length} of {scopedEvents.length} events
       </p>
       {filtered.length ? (
-        <div className="event-records">
+        <div
+          className={`event-records${shield.isProtected ? " public-protected" : ""}${
+            shield.isObscured ? " public-obscured" : ""
+          }`}
+          {...shield.guardProps}
+        >
           <div className="event-table-header" aria-hidden="true">
             <span>Sport &amp; Class</span>
             <span>Event Title</span>
@@ -1033,6 +1167,16 @@ export function EventsPage({
               />
             ))}
           </div>
+          {shield.isObscured && (
+            <div className="public-shield-overlay" role="status">
+              Event records are hidden while the window is inactive or capture is triggered. Sign in to lift this restriction.
+            </div>
+          )}
+          {shield.isProtected && (
+            <p className="public-print-blocked">
+              Printing public event records is disabled. Please sign in to print.
+            </p>
+          )}
         </div>
       ) : (
         <p className="empty">No events match the selected filters.</p>
