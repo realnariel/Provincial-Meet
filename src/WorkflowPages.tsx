@@ -384,6 +384,7 @@ const blankParticipant = {
   school: "",
   gender: "",
   tshirt_size: "",
+  shoe_size: "",
   contact_number: "",
 };
 
@@ -520,6 +521,8 @@ export function DelegationPage({
         <option value="">Select size</option>
         {TSHIRT_SIZES.map((size) => <option key={size}>{size}</option>)}
       </select></label>
+      <label><span>Shoe Size</span><input value={participant.shoe_size ?? ""} placeholder="Optional (e.g. 40 / US 8)"
+        onChange={(change) => updateParticipant(participant.id, "shoe_size", change.target.value)} /></label>
       <label><span>Contact Number</span><input type="tel" value={participant.contact_number ?? ""} placeholder="Optional"
         onChange={(change) => updateParticipant(participant.id, "contact_number", change.target.value)} /></label>
     </>
@@ -566,6 +569,10 @@ export function DelegationPage({
               <option value="">T-Shirt Size</option>
               {TSHIRT_SIZES.map((size) => <option key={size}>{size}</option>)}
             </select></label>
+            <label className="delegation-location-field"><span>Shoe Size</span>
+              <input placeholder="Optional (e.g. 40 / US 8)" value={form.shoe_size}
+                onChange={(change) => setForm({ ...form, shoe_size: change.target.value })} />
+            </label>
             <label className="delegation-location-field"><span>Contact Number</span>
               <input type="tel" placeholder="Optional" value={form.contact_number}
                 onChange={(change) => setForm({ ...form, contact_number: change.target.value })} />
@@ -619,7 +626,7 @@ export function DelegationPage({
         {participants.length ? <>
           <div className="delegation-table-wrap">
             <table className="delegation-table">
-              <thead><tr><th>Select</th><th>Participant Name</th><th>Team</th><th>District</th><th>School</th><th>Role</th><th>T-Shirt Size</th><th>Contact Number</th></tr></thead>
+              <thead><tr><th>Select</th><th>Participant Name</th><th>Team</th><th>District</th><th>School</th><th>Role</th><th>T-Shirt Size</th><th>Shoe Size</th><th>Contact Number</th></tr></thead>
               <tbody>{participants.map((participant) => <tr key={participant.id}>
                 <td><input type="checkbox" aria-label={`Select ${participant.participant_name}`} checked={selectedIds.includes(participant.id)}
                   onChange={(change) => setSelectedIds((previous) => change.target.checked ? [...previous, participant.id] : previous.filter((id) => id !== participant.id))} /></td>
@@ -631,6 +638,8 @@ export function DelegationPage({
                   onChange={(change) => updateParticipant(participant.id, "school", change.target.value)} /></td>
                 <td><select value={participant.role ?? "Athlete"} onChange={(change) => updateParticipant(participant.id, "role", change.target.value)}>{['Athlete', 'Coach', 'Assistant Coach', 'Chaperon'].map((role) => <option key={role}>{role}</option>)}</select></td>
                 <td><select value={participant.tshirt_size ?? ""} onChange={(change) => updateParticipant(participant.id, "tshirt_size", change.target.value)}><option value="">—</option>{TSHIRT_SIZES.map((size) => <option key={size}>{size}</option>)}</select></td>
+                <td><input aria-label={`Shoe size for ${participant.participant_name}`} placeholder="Optional" value={participant.shoe_size ?? ""}
+                  onChange={(change) => updateParticipant(participant.id, "shoe_size", change.target.value)} /></td>
                 <td><input type="tel" aria-label={`Contact number for ${participant.participant_name}`} placeholder="Optional" value={participant.contact_number ?? ""}
                   onChange={(change) => updateParticipant(participant.id, "contact_number", change.target.value)} /></td>
               </tr>)}</tbody>

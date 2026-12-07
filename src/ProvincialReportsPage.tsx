@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppData } from "./App";
 import { eventAwards } from "./awards";
 import {
@@ -88,7 +88,9 @@ function team(data: AppData, id: number | null, acronym = false) {
 }
 
 function personKey(item: Qualifier) {
-  return `${item.participant_name.trim().toUpperCase()}|${(item.team ?? "").trim().toUpperCase()}`;
+  const name = item.participant_name.trim().replace(/\s+/g, " ").toUpperCase();
+  const teamName = (item.team ?? "").trim().replace(/\s+/g, " ").toUpperCase();
+  return `${name}|${teamName}`;
 }
 
 function properCase(value: string) {
@@ -318,8 +320,37 @@ function MultiFilter({
   selected: string[];
   onChange: (values: string[]) => void;
 }) {
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !detailsRef.current?.contains(event.target)
+      ) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
   return (
-    <details className="report-multi-filter">
+    <details
+      ref={detailsRef}
+      className="report-multi-filter"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
       <summary>
         <span>{label}</span>
         <strong>
@@ -329,6 +360,26 @@ function MultiFilter({
         </strong>
       </summary>
       <div>
+        <div className="report-multi-filter-bar">
+          {selected.length > 0 ? (
+            <button
+              type="button"
+              className="report-multi-clear"
+              onClick={() => onChange([])}
+            >
+              Clear
+            </button>
+          ) : (
+            <span>Select {label.toLowerCase()}</span>
+          )}
+          <button
+            type="button"
+            className="report-multi-done"
+            onClick={() => setOpen(false)}
+          >
+            Done
+          </button>
+        </div>
         {options.map((option) => (
           <label key={option.value}>
             <input
@@ -1501,7 +1552,23 @@ function QualifierReport({
             : "PARTICIPANT LIST"}{" "}
           - {selectedText}
         </h3>
-        <QualifierTable rows={rows} eventById={eventById} teamAcronyms={teamAcronyms} mode={mode} />
+        {mode === "participant" ? (
+          <div className="cong-table-scroll">
+            <QualifierTable
+              rows={rows}
+              eventById={eventById}
+              teamAcronyms={teamAcronyms}
+              mode={mode}
+            />
+          </div>
+        ) : (
+          <QualifierTable
+            rows={rows}
+            eventById={eventById}
+            teamAcronyms={teamAcronyms}
+            mode={mode}
+          />
+        )}
         <QualifierSummary rows={unique} />
         <h3 className="cong-cert-title">CERTIFICATION</h3>
         <p className="cong-cert-text">
@@ -1527,14 +1594,42 @@ function QualifierTable({
   teamAcronyms: Map<string, string>;
   mode: "qualifier" | "participant";
 }) {
-  const seen = new Set<string>();
   const shirtSeen = new Set<string>();
   const bestSizes = new Map<string, string>();
+  const bestShoeSizes = new Map<string, string>();
+  const bestDistricts = new Map<string, string>();
   const body: ReactNode[] = [];
   rows.forEach((item) => {
-    if (item.tshirt_size && !bestSizes.has(personKey(item)))
-      bestSizes.set(personKey(item), item.tshirt_size);
+    const pKey = personKey(item);
+    if (item.tshirt_size?.trim() && !bestSizes.has(pKey))
+      bestSizes.set(pKey, item.tshirt_size.trim());
+    if (item.shoe_size?.trim() && !bestShoeSizes.has(pKey))
+      bestShoeSizes.set(pKey, item.shoe_size.trim());
+    if (item.specific_district?.trim() && !bestDistricts.has(pKey))
+      bestDistricts.set(pKey, item.specific_district.trim());
   });
+  const renderRow = (item: Qualifier) => {
+    const person = personKey(item);
+    const shirt = shirtSeen.has(person) ? "-" : bestSizes.get(person) || "N/A";
+    const shoe = shirtSeen.has(person) ? "-" : bestShoeSizes.get(person) || "N/A";
+    const district =
+      (mode === "participant" ? bestDistricts.get(person) : undefined) ||
+      item.specific_district?.trim() ||
+      "—";
+    shirtSeen.add(person);
+    return (
+      <QualifierRow
+        key={`${item.id}-${mode}`}
+        item={item}
+        event={eventById.get(item.event_id)!}
+        mode={mode}
+        shirt={shirt}
+        shoe={shoe}
+        district={district}
+        teamAcronyms={teamAcronyms}
+      />
+    );
+  };
   REPORT_DIVISIONS.forEach((division) => {
     const divRows = rows.filter(
       (item) => eventById.get(item.event_id)?.division === division,
@@ -1542,7 +1637,7 @@ function QualifierTable({
     if (!divRows.length) return;
     body.push(
       <tr className="division-row" key={`${division}-division`}>
-        <td colSpan={mode === "qualifier" ? 7 : 6}>
+        <td colSpan={7}>
           {division.toUpperCase()} DIVISION
         </td>
         <td>{new Set(divRows.map(personKey)).size}</td>
@@ -1560,10 +1655,77 @@ function QualifierTable({
       );
       body.push(
         <tr className="sport-total" key={`${division}-${sport}`}>
-          <td colSpan={mode === "qualifier" ? 7 : 6}>{sport}</td>
+          <td colSpan={7}>{sport}</td>
           <td>{new Set(sportRows.map(personKey)).size}</td>
         </tr>,
       );
+      if (mode === "participant") {
+        const categoryRank: Record<string, number> = {
+          Girls: 0,
+          Boys: 1,
+          Mixed: 2,
+        };
+        const sortedAthletes = sportRows
+          .filter((item) => roleOrder(item.role) === 0)
+          .sort(
+            (a, b) =>
+              (categoryRank[categoryOf(eventById.get(a.event_id))] ?? 3) -
+                (categoryRank[categoryOf(eventById.get(b.event_id))] ?? 3) ||
+              a.participant_name.localeCompare(b.participant_name),
+          );
+        const athleteKeys = new Set<string>();
+        const sportAthletes: Qualifier[] = [];
+        for (const item of sortedAthletes) {
+          const key = personKey(item);
+          if (athleteKeys.has(key)) continue;
+          athleteKeys.add(key);
+          sportAthletes.push(item);
+        }
+        if (sportAthletes.length) {
+          body.push(
+            <tr
+              className="participant-group staff-heading"
+              key={`${division}-${sport}-athletes-flat`}
+            >
+              <td colSpan={7}>
+                <strong>Athletes</strong>
+              </td>
+              <td>{sportAthletes.length}</td>
+            </tr>,
+          );
+          sportAthletes.forEach((item) => body.push(renderRow(item)));
+        }
+        const staffKeys = new Set<string>(athleteKeys);
+        const sortedStaff = sportRows
+          .filter((item) => roleOrder(item.role) > 0)
+          .sort(
+            (a, b) =>
+              roleOrder(a.role) - roleOrder(b.role) ||
+              a.participant_name.localeCompare(b.participant_name),
+          );
+        const sportStaff: Qualifier[] = [];
+        for (const item of sortedStaff) {
+          const key = personKey(item);
+          if (staffKeys.has(key)) continue;
+          staffKeys.add(key);
+          sportStaff.push(item);
+        }
+        if (sportStaff.length) {
+          body.push(
+            <tr
+              className="participant-group staff-heading"
+              key={`${division}-${sport}-staff-flat`}
+            >
+              <td colSpan={7}>
+                <strong>Coaches and support staff</strong>
+              </td>
+              <td>{sportStaff.length}</td>
+            </tr>,
+          );
+          sportStaff.forEach((item) => body.push(renderRow(item)));
+        }
+        return;
+      }
       SPORTS_CATEGORIES.forEach((category) => {
         const athletes = sportRows.filter(
           (item) =>
@@ -1577,26 +1739,13 @@ function QualifierTable({
             key={`${division}-${sport}-${category}-athletes`}
           >
             <td></td>
-            <td colSpan={mode === "qualifier" ? 6 : 5}>
+            <td colSpan={6}>
               <strong>{category}</strong>
             </td>
             <td>{new Set(athletes.map(personKey)).size}</td>
           </tr>,
         );
-        athletes.forEach((item) =>
-          body.push(
-            <QualifierRow
-              key={`${item.id}-${mode}`}
-              item={item}
-              event={eventById.get(item.event_id)!}
-              mode={mode}
-              seen={seen}
-              shirtSeen={shirtSeen}
-              bestSizes={bestSizes}
-              teamAcronyms={teamAcronyms}
-            />,
-          ),
-        );
+        athletes.forEach((item) => body.push(renderRow(item)));
       });
       const staff = sportRows
         .filter((item) => roleOrder(item.role) > 0)
@@ -1611,7 +1760,7 @@ function QualifierTable({
             className="participant-group staff-heading"
             key={`${division}-${sport}-staff`}
           >
-            <td colSpan={mode === "qualifier" ? 7 : 6}>
+            <td colSpan={7}>
               <strong>Coaches and support staff</strong>
             </td>
             <td>{new Set(staff.map(personKey)).size}</td>
@@ -1628,26 +1777,13 @@ function QualifierTable({
               key={`${division}-${sport}-${category}-staff-category`}
             >
               <td></td>
-              <td colSpan={mode === "qualifier" ? 6 : 5}>
+              <td colSpan={6}>
                 <strong>{category}</strong>
               </td>
               <td>{new Set(categoryStaff.map(personKey)).size}</td>
             </tr>,
           );
-          categoryStaff.forEach((item) =>
-            body.push(
-              <QualifierRow
-                key={`${item.id}-${mode}`}
-                item={item}
-                event={eventById.get(item.event_id)!}
-                mode={mode}
-                seen={seen}
-                shirtSeen={shirtSeen}
-                bestSizes={bestSizes}
-                teamAcronyms={teamAcronyms}
-              />,
-            ),
-          );
+          categoryStaff.forEach((item) => body.push(renderRow(item)));
         });
       }
     });
@@ -1665,6 +1801,7 @@ function QualifierTable({
         <col className="qualifier-col-district" />
         <col className="qualifier-col-role" />
         <col className="qualifier-col-shirt" />
+        {mode === "participant" && <col className="qualifier-col-shoe" />}
         <col className="qualifier-col-total" />
       </colgroup>
       <thead>
@@ -1676,6 +1813,7 @@ function QualifierTable({
           <th>District</th>
           <th>Role</th>
           <th>T-Shirt Sizes</th>
+          {mode === "participant" && <th>Shoe Size</th>}
           <th>Total</th>
         </tr>
       </thead>
@@ -1684,7 +1822,7 @@ function QualifierTable({
           body
         ) : (
           <tr>
-            <td colSpan={mode === "qualifier" ? 8 : 7}>
+            <td colSpan={8}>
               No qualifier records available for the current filters.
             </td>
           </tr>
@@ -1698,26 +1836,19 @@ function QualifierRow({
   item,
   event,
   mode,
-  seen,
-  shirtSeen,
-  bestSizes,
+  shirt,
+  shoe,
+  district,
   teamAcronyms,
 }: {
   item: Qualifier;
   event: MeetEvent;
   mode: "qualifier" | "participant";
-  seen: Set<string>;
-  shirtSeen: Set<string>;
-  bestSizes: Map<string, string>;
+  shirt: string;
+  shoe: string;
+  district: string;
   teamAcronyms: Map<string, string>;
 }) {
-  const participantCategory =
-    roleOrder(item.role) === 0 ? categoryOf(event) : "Staff";
-  const key = `${event.division}|${event.sport_name}|${participantCategory}|${personKey(item)}|${(item.role ?? "").trim().toLowerCase()}`;
-  if (mode === "participant" && !seen.add(key)) return null;
-  const person = personKey(item);
-  const shirt = shirtSeen.has(person) ? "-" : bestSizes.get(person) || "N/A";
-  shirtSeen.add(person);
   return (
     <tr>
       <td></td>
@@ -1728,9 +1859,10 @@ function QualifierRow({
       <td className="qualifier-person-team" title={item.team || undefined}>
         {teamAcronyms.get(item.team ?? "") || item.team || "N/A"}
       </td>
-      <td>{item.specific_district?.trim() || "—"}</td>
+      <td>{district}</td>
       <td>{item.role ? properCase(item.role) : "N/A"}</td>
       <td>{shirt}</td>
+      {mode === "participant" && <td>{shoe}</td>}
       <td></td>
     </tr>
   );
@@ -1808,6 +1940,7 @@ function EditQualifiersReport({
     team: "",
     role: "Athlete",
     tshirt_size: "",
+    shoe_size: "",
     contact_number: "",
   });
   useEffect(() => {
@@ -1976,6 +2109,16 @@ function EditQualifiersReport({
               </select>
             </label>
             <label>
+              Shoe Size
+              <input
+                value={newItem.shoe_size}
+                onChange={(event) =>
+                  setNewItem({ ...newItem, shoe_size: event.target.value })
+                }
+                placeholder="Optional (e.g. 40 / US 8)"
+              />
+            </label>
+            <label>
               Contact Number
               <input
                 type="tel"
@@ -2008,12 +2151,14 @@ function EditQualifiersReport({
                     team: newItem.team || null,
                     role: newItem.role,
                     tshirt_size: newItem.tshirt_size || null,
+                    shoe_size: newItem.shoe_size.trim() || null,
                     contact_number: newItem.contact_number.trim() || null,
                   });
                   setNewItem({
                     ...newItem,
                     participant_name: "",
                     tshirt_size: "",
+                    shoe_size: "",
                     contact_number: "",
                   });
                   setShowAdd(false);
@@ -2160,6 +2305,7 @@ function EditQualifiersReport({
               <th>Event &amp; Sport</th>
               <th>Role</th>
               <th>T-Shirt Size</th>
+              <th>Shoe Size</th>
               <th>Contact Number</th>
             </tr>
           </thead>
@@ -2245,6 +2391,17 @@ function EditQualifiersReport({
                     ))}
                   </select>
                 </td>
+                <td data-label="Shoe Size">
+                  <input
+                    placeholder="Optional"
+                    value={item.shoe_size ?? ""}
+                    onChange={(event) =>
+                      update(item.id, {
+                        shoe_size: event.target.value || null,
+                      })
+                    }
+                  />
+                </td>
                 <td data-label="Contact Number">
                   <input
                     type="tel"
@@ -2261,7 +2418,7 @@ function EditQualifiersReport({
             ))}
             {!visible.length && (
               <tr>
-                <td colSpan={6}>
+                <td colSpan={7}>
                   No qualifier records match the current filters.
                 </td>
               </tr>

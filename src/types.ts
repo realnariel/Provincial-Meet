@@ -75,6 +75,7 @@ export interface Qualifier {
   school: string | null
   gender: string | null
   tshirt_size: string | null
+  shoe_size?: string | null
   contact_number?: string | null
   updated_by: string | null
   updated_at: string
