@@ -259,7 +259,7 @@
 .participant-tools button { min-height: 38px; border-radius: 6px; padding: 7px 18px; }
 
 .delegation-table-wrap { overflow-x: auto; }
-.delegation-table { width: 100%; min-width: 1040px; border-collapse: collapse; }
+.delegation-table { width: 100%; min-width: 1180px; border-collapse: collapse; }
 .delegation-table th { padding: 16px 14px; background: #0d4b36; color: #fff; text-align: left; text-transform: uppercase; font-size: .82rem; }
 .delegation-table th:first-child { border-radius: 10px 0 0 0; }
 .delegation-table th:last-child { border-radius: 0 10px 0 0; }

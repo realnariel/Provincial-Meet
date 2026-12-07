@@ -13,6 +13,7 @@ import {
   DIVISIONS,
   isCoordinatorAssigned,
   SPORTS_CATEGORIES,
+  TSHIRT_SIZES,
   winnerNames,
   type Coordinator,
   type DivisionFilter,
@@ -1807,6 +1808,7 @@ function EditQualifiersReport({
     team: "",
     role: "Athlete",
     tshirt_size: "",
+    contact_number: "",
   });
   useEffect(() => {
     void loadQualifiers()
@@ -1966,12 +1968,23 @@ function EditQualifiersReport({
                 }
               >
                 <option value="">-- Optional --</option>
-                {["XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL"].map(
+                {TSHIRT_SIZES.map(
                   (value) => (
                     <option key={value}>{value}</option>
                   ),
                 )}
               </select>
+            </label>
+            <label>
+              Contact Number
+              <input
+                type="tel"
+                value={newItem.contact_number}
+                onChange={(event) =>
+                  setNewItem({ ...newItem, contact_number: event.target.value })
+                }
+                placeholder="Optional"
+              />
             </label>
           </div>
           <div className="cong-add-actions">
@@ -1995,11 +2008,13 @@ function EditQualifiersReport({
                     team: newItem.team || null,
                     role: newItem.role,
                     tshirt_size: newItem.tshirt_size || null,
+                    contact_number: newItem.contact_number.trim() || null,
                   });
                   setNewItem({
                     ...newItem,
                     participant_name: "",
                     tshirt_size: "",
+                    contact_number: "",
                   });
                   setShowAdd(false);
                 }, "Participant added.")
@@ -2145,6 +2160,7 @@ function EditQualifiersReport({
               <th>Event &amp; Sport</th>
               <th>Role</th>
               <th>T-Shirt Size</th>
+              <th>Contact Number</th>
             </tr>
           </thead>
           <tbody>
@@ -2224,26 +2240,28 @@ function EditQualifiersReport({
                     }
                   >
                     <option value="">--</option>
-                    {[
-                      "XS",
-                      "S",
-                      "M",
-                      "L",
-                      "XL",
-                      "2XL",
-                      "3XL",
-                      "4XL",
-                      "5XL",
-                    ].map((value) => (
+                    {TSHIRT_SIZES.map((value) => (
                       <option key={value}>{value}</option>
                     ))}
                   </select>
+                </td>
+                <td data-label="Contact Number">
+                  <input
+                    type="tel"
+                    placeholder="Optional"
+                    value={item.contact_number ?? ""}
+                    onChange={(event) =>
+                      update(item.id, {
+                        contact_number: event.target.value || null,
+                      })
+                    }
+                  />
                 </td>
               </tr>
             ))}
             {!visible.length && (
               <tr>
-                <td colSpan={5}>
+                <td colSpan={6}>
                   No qualifier records match the current filters.
                 </td>
               </tr>

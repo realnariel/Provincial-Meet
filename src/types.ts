@@ -75,6 +75,7 @@ export interface Qualifier {
   school: string | null
   gender: string | null
   tshirt_size: string | null
+  contact_number?: string | null
   updated_by: string | null
   updated_at: string
 }
@@ -91,6 +92,7 @@ export type DivisionFilter = Division | 'Overall'
 
 export const DIVISIONS: Division[] = ['Secondary', 'Elementary', 'Paragames']
 export const SPORTS_CATEGORIES = ['Boys', 'Girls', 'Mixed']
+export const TSHIRT_SIZES = ['14', '16', '18', '20', 'XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL'] as const
 
 export function winnerNames(value: string | null): string[] {
   const seen = new Set<string>()

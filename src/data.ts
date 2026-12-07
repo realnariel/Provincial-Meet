@@ -311,6 +311,7 @@ export async function saveQualifier(
     school: qualifier.school || null,
     gender: qualifier.gender || null,
     tshirt_size: qualifier.tshirt_size || null,
+    contact_number: qualifier.contact_number?.trim() || null,
     updated_by: userData.user?.id ?? null,
     updated_at: new Date().toISOString(),
   };
@@ -348,6 +349,7 @@ export async function saveQualifiers(qualifiers: Qualifier[]) {
       school: item.school || null,
       gender: item.gender || null,
       tshirt_size: item.tshirt_size || null,
+      contact_number: item.contact_number?.trim() || null,
       updated_by: userData.user?.id ?? null,
       updated_at: updatedAt,
     })),
