@@ -318,6 +318,34 @@
 .event-record-winners .no-results {
   font-weight: 700;
 }
+.event-record-winners.has-toggle {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 0.65rem;
+}
+.event-record-winners-list {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+.winners-arrow-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid #c3d5c5;
+  border-radius: 999px;
+  background: #fff;
+  color: #0b3f2e;
+  font-size: 0.85rem;
+  flex-shrink: 0;
+}
+.winners-arrow-btn:hover {
+  background: #eef5ee;
+  border-color: #23633f;
+}
 .events-page .event-actions {
   align-items: stretch;
   justify-content: center;
@@ -570,6 +598,15 @@
     align-self: center;
     font-size: 0.75rem;
   }
+  .winners-arrow-btn {
+    border-color: #ffffff44;
+    background: #ffffff1a;
+    color: #f4db8e;
+  }
+  .winners-arrow-btn:hover {
+    background: #ffffff2b;
+    border-color: #f4db8e;
+  }
   .events-page .event-actions button {
     min-height: 58px;
     border: 2px solid #d4a842;
@@ -675,7 +712,7 @@ button:not(.text-link):not(.nav-button):not(.nav-link):not(.menu-toggle):not(
     .manage-item
   ):not(.team-card):not(.glass-card):not(.btn-glass):not(.filter-btn):not(
     .desktop-menu-scrim
-  ):not(.tally-fullscreen-toggle) {
+  ):not(.tally-fullscreen-toggle):not(.winners-arrow-btn) {
   border: 1px solid var(--green);
   border-radius: 8px;
   background: var(--green);

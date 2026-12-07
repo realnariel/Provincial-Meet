@@ -1190,6 +1190,7 @@ export function EventsPage({
                 event={event}
                 data={data}
                 navigate={navigate}
+                isPublic={!profile}
                 canEdit={Boolean(
                   profile &&
                     (admin ||
@@ -1224,14 +1225,33 @@ function EventCard({
   event,
   data,
   navigate,
+  isPublic,
   canEdit,
 }: {
   event: MeetEvent;
   data: AppData;
   navigate: Nav;
+  isPublic: boolean;
   canEdit: boolean;
 }) {
+  const [winnersExpanded, setWinnersExpanded] = useState(false);
   const resultLines = event.status === "Completed" ? eventAwards(data, event) : [];
+  const hasWinnerNames = resultLines.some(
+    (award) => winnerNames(award.winner_names).length > 0,
+  );
+  const showToggle = isPublic && hasWinnerNames;
+  const showWinnerNames = !isPublic || winnersExpanded;
+  const renderAwardLine = (award: (typeof resultLines)[number]) => {
+    const medalIcon =
+      award.medal === "Gold" ? "🥇" : award.medal === "Silver" ? "🥈" : "🥉";
+    const names = showWinnerNames ? winnerNames(award.winner_names) : [];
+    return (
+      <span key={award.id}>
+        {medalIcon} {teamName(data, award.team_id)}
+        {names.length > 0 ? ` ${names.join(", ")}` : ""}
+      </span>
+    );
+  };
   return (
     <article className="event-card">
       <div className="event-card-summary">
@@ -1261,14 +1281,30 @@ function EventCard({
             {event.sport_category || "Open"} · {event.event_category || "Event"}
           </small>
         </div>
-        <div className="event-record-winners">
+        <div className={`event-record-winners${showToggle ? " has-toggle" : ""}`}>
           {resultLines.length ? (
-            resultLines.map((award) => (
-              <span key={award.id}>
-                {award.medal === "Gold" ? "🥇" : award.medal === "Silver" ? "🥈" : "🥉"} {teamName(data, award.team_id)}{" "}
-                {winnerNames(award.winner_names).join(", ")}
-              </span>
-            ))
+            showToggle ? (
+              <>
+                <div className="event-record-winners-list">
+                  {resultLines.map(renderAwardLine)}
+                </div>
+                <button
+                  type="button"
+                  className="winners-arrow-btn"
+                  aria-expanded={winnersExpanded}
+                  aria-label={winnersExpanded ? "Hide winner names" : "Show winner names"}
+                  title={winnersExpanded ? "Hide winner names" : "Show winner names"}
+                  onClick={() => setWinnersExpanded((open) => !open)}
+                >
+                  <i
+                    className={winnersExpanded ? "bi bi-chevron-up" : "bi bi-chevron-down"}
+                    aria-hidden="true"
+                  />
+                </button>
+              </>
+            ) : (
+              resultLines.map(renderAwardLine)
+            )
           ) : (
             <span className="no-results">– No results recorded</span>
           )}
