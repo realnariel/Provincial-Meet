@@ -282,11 +282,30 @@ export async function saveResult(
   awards: Pick<EventAward, "medal" | "team_id" | "winner_names">[],
   _username: string,
 ) {
-  const { error } = await requireSupabase().rpc("prov_publish_awards", {
+  const db = requireSupabase();
+  const { error } = await db.rpc("prov_publish_awards", {
     p_event_id: event.id,
     p_awards: awards,
   });
-  if (error) throw error;
+  if (!error) return;
+  const msg = (error.message ?? "").toLowerCase();
+  if (awards.length === 0 && msg.includes("at least one award is required")) {
+    if (
+      event.status === "Completed" ||
+      event.goldteamid !== null ||
+      event.silverteamid !== null ||
+      event.bronzeteamid !== null
+    ) {
+      await clearResult(event.id);
+    }
+    const { error: statusError } = await db
+      .from("prov_events")
+      .update({ status: "Completed" })
+      .eq("id", event.id);
+    if (statusError) throw statusError;
+    return;
+  }
+  throw error;
 }
 
 export async function clearResult(id: number) {

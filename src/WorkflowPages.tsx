@@ -325,10 +325,6 @@ export function OfficialScoringPage({
 
   async function publish(formEvent: FormEvent) {
     formEvent.preventDefault();
-    if (!drafts.some((draft) => draft.team_id !== null)) {
-      setError("Select a team for at least one award before publishing.");
-      return;
-    }
     if (drafts.some((draft) => draft.team_id === null && draft.winner_names.trim())) {
       setError("Select a team for every athlete name, or clear that name before publishing.");
       return;
@@ -410,7 +406,7 @@ export function OfficialScoringPage({
               </section>
           ))}
         </div>
-        <p className="award-rule-note">Ties can have multiple awards of the same medal. Leave a medal blank if no award is given; Silver and Bronze are not skipped automatically.</p>
+        <p className="award-rule-note">Ties can have multiple awards of the same medal. Leave a medal (or all medals) blank if no delegation participated or no award is given; the event will be marked Completed without changing medal counts.</p>
 
         <div className="scoring-actions">
           <div>
