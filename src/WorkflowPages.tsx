@@ -11,6 +11,7 @@ import {
 import { MEDALS, eventAwards } from "./awards";
 import { districtsForTeam } from "./districts";
 import {
+  compareQualifiersByName,
   isCoordinatorAssigned,
   TSHIRT_SIZES,
   winnerNames,
@@ -555,7 +556,9 @@ export function DelegationPage({
   async function reload() {
     const rows = await loadQualifiers();
     setAllQualifiers(rows);
-    setParticipants(rows.filter((row) => row.event_id === eventId));
+    setParticipants(
+      rows.filter((row) => row.event_id === eventId).sort(compareQualifiersByName),
+    );
   }
 
   useEffect(() => {

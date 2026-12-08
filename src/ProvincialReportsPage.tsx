@@ -10,6 +10,7 @@ import {
 import { MEET_DATE, MEET_VENUE } from "./meet-config";
 import {
   compareMedals,
+  compareQualifiersByName,
   DIVISIONS,
   isCoordinatorAssigned,
   SPORTS_CATEGORIES,
@@ -1910,16 +1911,6 @@ function QualifierSummary({ rows }: { rows: Qualifier[] }) {
       </table>
     </section>
   );
-}
-
-function compareQualifiersByName(a: Qualifier, b: Qualifier) {
-  const byName = a.participant_name
-    .trim()
-    .localeCompare(b.participant_name.trim(), undefined, {
-      numeric: true,
-      sensitivity: "base",
-    });
-  return byName !== 0 ? byName : a.id.localeCompare(b.id);
 }
 
 function EditQualifiersReport({

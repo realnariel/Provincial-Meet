@@ -110,6 +110,19 @@ export function compareMedals(a: { gold: number; silver: number; bronze: number 
   return b.gold - a.gold || b.silver - a.silver || b.bronze - a.bronze
 }
 
+export function compareQualifiersByName(
+  a: Pick<Qualifier, 'id' | 'participant_name'>,
+  b: Pick<Qualifier, 'id' | 'participant_name'>,
+) {
+  const byName = a.participant_name
+    .trim()
+    .localeCompare(b.participant_name.trim(), undefined, {
+      numeric: true,
+      sensitivity: 'base',
+    })
+  return byName !== 0 ? byName : a.id.localeCompare(b.id)
+}
+
 export function eventCoordinatorIds(
   event: Pick<MeetEvent, 'id' | 'coordinatorid'>,
   eventCoordinators: EventCoordinator[] = [],
