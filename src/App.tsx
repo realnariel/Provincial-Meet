@@ -392,7 +392,7 @@ export default function App() {
         <button onClick={() => navigate("/login")}>Sign in</button>
       </section>
     );
-  else if (path === "/") content = <HomePage data={data} navigate={navigate} />;
+  else if (path === "/") content = <HomePage data={data} profile={profile} navigate={navigate} />;
   else if (path === "/rankings")
     content = <RankingsPage data={data} profile={profile} refresh={refresh} />;
   else if (path === "/events")

@@ -365,7 +365,15 @@ function MedalTable({
   );
 }
 
-export function HomePage({ data, navigate }: { data: AppData; navigate: Nav }) {
+export function HomePage({
+  data,
+  profile,
+  navigate,
+}: {
+  data: AppData;
+  profile: Coordinator | null;
+  navigate: Nav;
+}) {
   const [division, setDivision] = useState<DivisionFilter>(() => {
     const saved = sessionStorage.getItem("prov_home_top3_division");
     return filters.includes(saved as DivisionFilter)
@@ -489,39 +497,41 @@ export function HomePage({ data, navigate }: { data: AppData; navigate: Nav }) {
           </div>
         </section>
       </div>
-      <section className="panel home-latest">
-        <div className="section-heading">
-          <div>
-            <span className="eyebrow dark">Latest updates</span>
-            <h2>Recent results</h2>
+      {profile && (
+        <section className="panel home-latest">
+          <div className="section-heading">
+            <div>
+              <span className="eyebrow dark">Latest updates</span>
+              <h2>Recent results</h2>
+            </div>
+            <button className="text-link" onClick={() => navigate("/events")}>
+              All events →
+            </button>
           </div>
-          <button className="text-link" onClick={() => navigate("/events")}>
-            All events →
-          </button>
-        </div>
-        {recent.length ? (
-          <div className="result-feed">
-            {recent.map((event) => (
-              <article key={event.id} className="feed-item">
-                <strong>{event.title}</strong>
-                <small>
-                  {event.sport_name || "Sport"} · {event.division} ·{" "}
-                  {event.sport_category || "Open"}
-                </small>
-                <div className="feed-medals">
-                  🥇 {awardTeamNames(data, event, "Gold", true)}　🥈{" "}
-                  {awardTeamNames(data, event, "Silver", true)}　🥉{" "}
-                  {awardTeamNames(data, event, "Bronze", true)}
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : (
-          <p className="empty">
-            Results will appear here once events are completed.
-          </p>
-        )}
-      </section>
+          {recent.length ? (
+            <div className="result-feed">
+              {recent.map((event) => (
+                <article key={event.id} className="feed-item">
+                  <strong>{event.title}</strong>
+                  <small>
+                    {event.sport_name || "Sport"} · {event.division} ·{" "}
+                    {event.sport_category || "Open"}
+                  </small>
+                  <div className="feed-medals">
+                    🥇 {awardTeamNames(data, event, "Gold", true)}　🥈{" "}
+                    {awardTeamNames(data, event, "Silver", true)}　🥉{" "}
+                    {awardTeamNames(data, event, "Bronze", true)}
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="empty">
+              Results will appear here once events are completed.
+            </p>
+          )}
+        </section>
+      )}
     </>
   );
 }
@@ -710,9 +720,9 @@ export function RankingsPage({
     .slice(0, 8);
   return (
     <div
-      className={`rankings-layout${shield.isProtected ? " public-protected" : ""}${
-        shield.isObscured ? " public-obscured" : ""
-      }`}
+      className={`rankings-layout${!profile ? " rankings-layout-single" : ""}${
+        shield.isProtected ? " public-protected" : ""
+      }${shield.isObscured ? " public-obscured" : ""}`}
       {...shield.guardProps}
     >
       <section className="tally-board" ref={tallyBoardRef}>
@@ -781,41 +791,43 @@ export function RankingsPage({
           </div>
         )}
       </section>
-      <aside className="updates-sidebar-card">
-        <div className="section-heading">
-          <h2>Results</h2>
-          <span className="latest-badge">Latest Results</span>
-        </div>
-        {recent.length ? (
-          <div className="result-feed">
-            {recent.map((event) => (
-              <article key={event.id} className="feed-item">
-                <div className="feed-heading">
-                  <strong>{event.title}</strong>
-                  <small>
-                    {event.updatedat
-                      ? new Intl.DateTimeFormat("en-PH", {
-                          dateStyle: "medium",
-                          timeZone: "Asia/Manila",
-                        }).format(databaseTimestamp(event.updatedat))
-                      : ""}
-                  </small>
-                </div>
-                <small>
-                  {event.sport_name || "Sport"} · {event.division}
-                </small>
-                <div className="feed-medals">
-                  🥇 {awardTeamNames(data, event, "Gold", true)}　🥈{" "}
-                  {awardTeamNames(data, event, "Silver", true)}　🥉{" "}
-                  {awardTeamNames(data, event, "Bronze", true)}
-                </div>
-              </article>
-            ))}
+      {profile && (
+        <aside className="updates-sidebar-card">
+          <div className="section-heading">
+            <h2>Results</h2>
+            <span className="latest-badge">Latest Results</span>
           </div>
-        ) : (
-          <p className="empty">Awaiting news from ongoing match events...</p>
-        )}
-      </aside>
+          {recent.length ? (
+            <div className="result-feed">
+              {recent.map((event) => (
+                <article key={event.id} className="feed-item">
+                  <div className="feed-heading">
+                    <strong>{event.title}</strong>
+                    <small>
+                      {event.updatedat
+                        ? new Intl.DateTimeFormat("en-PH", {
+                            dateStyle: "medium",
+                            timeZone: "Asia/Manila",
+                          }).format(databaseTimestamp(event.updatedat))
+                        : ""}
+                    </small>
+                  </div>
+                  <small>
+                    {event.sport_name || "Sport"} · {event.division}
+                  </small>
+                  <div className="feed-medals">
+                    🥇 {awardTeamNames(data, event, "Gold", true)}　🥈{" "}
+                    {awardTeamNames(data, event, "Silver", true)}　🥉{" "}
+                    {awardTeamNames(data, event, "Bronze", true)}
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="empty">Awaiting news from ongoing match events...</p>
+          )}
+        </aside>
+      )}
       {shield.isObscured && !isFullscreen && (
         <div className="public-shield-overlay" role="status">
           Rankings are hidden while the window is inactive or capture is triggered. Sign in to lift this restriction.

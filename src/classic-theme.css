@@ -609,6 +609,9 @@ h4 {
   gap: 1.25rem;
   align-items: start;
 }
+.rankings-layout.rankings-layout-single {
+  grid-template-columns: minmax(0, 1fr);
+}
 .tally-board {
   position: relative;
   min-width: 0;
