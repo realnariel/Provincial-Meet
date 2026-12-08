@@ -105,6 +105,34 @@
   display: block;
   margin-bottom: 16px;
 }
+.cong-search-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 0 12px;
+  border: 1px solid #cbd4cf;
+  border-radius: 8px;
+  background: #fff;
+  color: #4d5752;
+}
+.cong-search-field:focus-within {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+.cong-search-field input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: #173b2d;
+  font: inherit;
+}
+.cong-search-field input:focus {
+  outline: none;
+}
 .cong-filter-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

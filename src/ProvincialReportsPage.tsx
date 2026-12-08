@@ -1912,6 +1912,16 @@ function QualifierSummary({ rows }: { rows: Qualifier[] }) {
   );
 }
 
+function compareQualifiersByName(a: Qualifier, b: Qualifier) {
+  const byName = a.participant_name
+    .trim()
+    .localeCompare(b.participant_name.trim(), undefined, {
+      numeric: true,
+      sensitivity: "base",
+    });
+  return byName !== 0 ? byName : a.id.localeCompare(b.id);
+}
+
 function EditQualifiersReport({
   data,
   scopedEvents,
@@ -1929,6 +1939,7 @@ function EditQualifiersReport({
     reset,
   } = useReportFilters("qualifiers");
   const [rows, setRows] = useState<Qualifier[]>([]);
+  const [nameQuery, setNameQuery] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -1945,7 +1956,7 @@ function EditQualifiersReport({
   });
   useEffect(() => {
     void loadQualifiers()
-      .then(setRows)
+      .then((loaded) => setRows(loaded.slice().sort(compareQualifiersByName)))
       .catch((cause) =>
         setError(
           cause instanceof Error ? cause.message : "Could not load qualifiers.",
@@ -1956,10 +1967,13 @@ function EditQualifiersReport({
     () => new Map(scopedEvents.map((event) => [event.id, event])),
     [scopedEvents],
   );
+  const normalizedQuery = nameQuery.trim().toLocaleLowerCase();
   const visible = rows.filter((item) => {
     const event = eventById.get(item.event_id);
     return (
       Boolean(event) &&
+      (!normalizedQuery ||
+        item.participant_name.toLocaleLowerCase().includes(normalizedQuery)) &&
       (!filters.sports.length ||
         filters.sports.includes(event?.sport_name ?? "")) &&
       (!filters.events.length ||
@@ -1983,7 +1997,7 @@ function EditQualifiersReport({
     );
   const reload = async () => {
     const loaded = await loadQualifiers();
-    setRows(loaded);
+    setRows(loaded.slice().sort(compareQualifiersByName));
     setSelected([]);
   };
   const doWork = async (work: () => Promise<void>, success: string) => {
@@ -2174,6 +2188,16 @@ function EditQualifiersReport({
         <strong>
           <i className="bi bi-filter-circle" /> Filter List
         </strong>
+        <label className="cong-search-field">
+          <i className="bi bi-search" aria-hidden="true" />
+          <span className="sr-only">Search participant name</span>
+          <input
+            type="search"
+            value={nameQuery}
+            onChange={(event) => setNameQuery(event.target.value)}
+            placeholder="Search participant name…"
+          />
+        </label>
         <div className="cong-filter-grid">
           <MultiFilter
             label="Sports"
@@ -2213,7 +2237,14 @@ function EditQualifiersReport({
         </div>
         <div className="cong-filter-actions">
           <div>
-            <button type="button" className="button-outline" onClick={reset}>
+            <button
+              type="button"
+              className="button-outline"
+              onClick={() => {
+                reset();
+                setNameQuery("");
+              }}
+            >
               Reset Filters
             </button>
             <button type="button" onClick={apply}>
