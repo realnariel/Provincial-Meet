@@ -35,12 +35,17 @@ alter table public.prov_coordinator_requests enable row level security;
 drop policy if exists prov_coord_requests_insert_own on public.prov_coordinator_requests;
 create policy prov_coord_requests_insert_own on public.prov_coordinator_requests
   for insert to authenticated
-  with check (auth_user_id = (select auth.uid()));
+  with check (
+    auth_user_id = (select auth.uid())
+    and status = 'pending'
+    and reviewed_at is null
+    and reviewed_by is null
+    and lower(btrim(email)) = lower(btrim(coalesce((select auth.jwt()) ->> 'email', '')))
+    and lower(btrim(email)) <> ''
+    and lower(btrim(email)) not like '%@accounts.provmeet.example.com'
+  );
 
 drop policy if exists prov_coord_requests_update_own on public.prov_coordinator_requests;
-create policy prov_coord_requests_update_own on public.prov_coordinator_requests
-  for update to authenticated
-  using (auth_user_id = (select auth.uid()));
 
 drop policy if exists prov_coord_requests_select on public.prov_coordinator_requests;
 create policy prov_coord_requests_select on public.prov_coordinator_requests

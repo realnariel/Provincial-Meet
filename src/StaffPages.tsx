@@ -184,22 +184,7 @@ export function LoginPage({
         status: "pending",
       });
 
-      if (!insErr) {
-        setRequestRecorded(true);
-        return true;
-      }
-
-      const { error: upsertErr } = await supabase.from("prov_coordinator_requests").upsert(
-        {
-          auth_user_id: session.user.id,
-          email,
-          fullname: rawName,
-          status: "pending",
-        },
-        { onConflict: "auth_user_id" },
-      );
-
-      if (!upsertErr) {
+      if (!insErr || insErr.code === "23505") {
         setRequestRecorded(true);
         return true;
       }
@@ -1134,7 +1119,7 @@ function CoordinatorAdmin({
       let approved = false;
       let newCoordId: number | null = null;
 
-      // 1. If numeric request ID, attempt database RPC first
+      // 1. If numeric request ID, attempt server-verified database RPC first
       if (typeof req.id === "number" && req.id > 0) {
         const { data: rpcData, error: rpcError } = await requireSupabase().rpc(
           "prov_approve_coordinator_request",
@@ -1151,100 +1136,12 @@ function CoordinatorAdmin({
         }
       }
 
-      // 2. Direct database upsert into prov_coordinators as authenticated admin
-      if (!approved && supabase) {
-        try {
-          const email = req.email.trim();
-          let baseUsername = (email.split("@")[0] || "coord")
-            .toLowerCase()
-            .replace(/[^a-z0-9._-]/g, "");
-          if (baseUsername.length < 3) baseUsername = "coord_" + baseUsername;
-
-          // Check if already in prov_coordinators by auth_user_id or by email
-          let existingCoord: { id: number; is_admin: boolean } | null = null;
-          const { data: byAuth } = await supabase
-            .from("prov_coordinators")
-            .select("id,is_admin")
-            .eq("auth_user_id", req.auth_user_id)
-            .maybeSingle();
-          existingCoord = byAuth;
-
-          if (!existingCoord && email) {
-            const { data: byEmail } = await supabase
-              .from("prov_coordinators")
-              .select("id,is_admin")
-              .ilike("email", email)
-              .maybeSingle();
-            if (byEmail) existingCoord = byEmail;
-          }
-
-          if (existingCoord) {
-            const { error: updErr } = await supabase
-              .from("prov_coordinators")
-              .update({
-                auth_user_id: req.auth_user_id,
-                is_admin: makeAdmin || existingCoord.is_admin,
-                email,
-                fullname: req.fullname,
-              })
-              .eq("id", existingCoord.id);
-            if (!updErr) {
-              approved = true;
-              newCoordId = existingCoord.id;
-            }
-          } else {
-            // Find unique username
-            let candidate = baseUsername;
-            let counter = 1;
-            while (true) {
-              const { data: taken } = await supabase
-                .from("prov_coordinators")
-                .select("id")
-                .eq("username", candidate)
-                .maybeSingle();
-              if (!taken) break;
-              counter++;
-              candidate = `${baseUsername}${counter}`;
-            }
-
-            const { data: insCoord, error: insErr } = await supabase
-              .from("prov_coordinators")
-              .insert({
-                username: candidate,
-                fullname: req.fullname || email.split("@")[0] || "Coordinator",
-                email: email || null,
-                is_admin: makeAdmin,
-                auth_user_id: req.auth_user_id,
-                passwordhash: "",
-                must_change_password: false,
-              })
-              .select("id")
-              .maybeSingle();
-            if (!insErr) {
-              approved = true;
-              if (insCoord?.id) newCoordId = insCoord.id;
-            }
-          }
-
-          if (approved) {
-            // Mark request as approved
-            await supabase
-              .from("prov_coordinator_requests")
-              .update({ status: "approved", reviewed_at: new Date().toISOString() })
-              .eq("auth_user_id", req.auth_user_id);
-          }
-        } catch {
-          // Continue to step 3 fallback
-        }
-      }
-
-      // 3. Fallback to Edge function if RPC and direct DB were not available
+      // 2. Otherwise use the Edge Function, which verifies the user via auth.users
       if (!approved) {
         const success = await request(
           "approve-user",
           {
             authUserId: req.auth_user_id,
-            email: req.email,
             fullname: req.fullname,
             isAdmin: makeAdmin,
           },
@@ -1405,33 +1302,31 @@ function CoordinatorAdmin({
     setError("");
     setNotice("");
     try {
-      // 1. Try database RPC first (atomic and validates unique usernames)
-      const { error: rpcError } = await requireSupabase().rpc(
-        "prov_admin_update_coordinator",
+      // 1. Prefer Edge function so username edits also sync synthetic auth.users.email
+      const edgeSuccess = await request(
+        "update",
         {
-          p_id: item.id,
-          p_fullname: editName.trim(),
-          p_username: editUsername.trim().toLowerCase(),
-          p_email: editEmail.trim() || null,
-          p_is_admin: editAdmin,
+          id: item.id,
+          fullname: editName.trim(),
+          username: editUsername.trim().toLowerCase(),
+          email: editEmail.trim(),
+          isAdmin: editAdmin,
         },
+        `Details for ${editName.trim()} updated successfully.`,
       );
-
-      if (rpcError) {
-        // Fallback to Edge function if RPC not yet run
-        const edgeSuccess = await request(
-          "update",
+      if (!edgeSuccess) {
+        // Fallback to database RPC if Edge function is unavailable
+        const { error: rpcError } = await requireSupabase().rpc(
+          "prov_admin_update_coordinator",
           {
-            id: item.id,
-            fullname: editName.trim(),
-            username: editUsername.trim().toLowerCase(),
-            email: editEmail.trim() || undefined,
-            isAdmin: editAdmin,
+            p_id: item.id,
+            p_fullname: editName.trim(),
+            p_username: editUsername.trim().toLowerCase(),
+            p_email: editEmail.trim() || null,
+            p_is_admin: editAdmin,
           },
-          "Coordinator details updated.",
         );
-        if (!edgeSuccess) return;
-      } else {
+        if (rpcError) throw rpcError;
         await reload();
         setNotice(`Details for ${editName.trim()} updated successfully.`);
       }
@@ -1875,8 +1770,8 @@ function CoordinatorAdmin({
                   autoComplete="new-password"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  minLength={6}
-                  placeholder="Minimum 6 characters"
+                  minLength={8}
+                  placeholder="Minimum 8 characters (letters & numbers)"
                   required
                 />
               </label>
@@ -2041,16 +1936,16 @@ function CoordinatorAdmin({
                     <input
                       type="password"
                       autoComplete="new-password"
-                      minLength={6}
+                      minLength={8}
                       value={resetPassword}
                       onChange={(event) => setResetPassword(event.target.value)}
-                      placeholder="Minimum 6 characters"
+                      placeholder="Minimum 8 characters (letters & numbers)"
                     />
                   </label>
                   <button
                     type="button"
                     className="button-outline"
-                    disabled={busy || resetPassword.length < 6}
+                    disabled={busy || resetPassword.length < 8}
                     onClick={async () => {
                       const success = await request(
                         "reset-password",

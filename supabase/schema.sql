@@ -189,10 +189,15 @@ create policy prov_coordinators_self_or_admin_read on public.prov_coordinators f
   using (auth_user_id = (select auth.uid()) or (select private.prov_is_admin()));
 create policy prov_qualifiers_managed_read on public.prov_qualifiers for select to authenticated
   using (private.prov_can_manage_event(event_id));
--- All signed-in meet staff may read the consolidated qualifier reports. Write
--- access remains limited to an administrator or the event's coordinator.
+-- All signed-in approved meet staff may read the consolidated qualifier reports.
+-- Unapproved accounts without a prov_coordinators row cannot read qualifier PII.
 create policy prov_qualifiers_staff_report_read on public.prov_qualifiers for select to authenticated
-  using (true);
+  using (
+    exists (
+      select 1 from public.prov_coordinators c
+      where c.auth_user_id = (select auth.uid())
+    )
+  );
 create policy prov_qualifiers_managed_insert on public.prov_qualifiers for insert to authenticated
   with check (private.prov_can_manage_event(event_id));
 create policy prov_qualifiers_managed_update on public.prov_qualifiers for update to authenticated

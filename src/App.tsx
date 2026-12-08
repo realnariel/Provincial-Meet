@@ -52,7 +52,9 @@ export default function App() {
   const [path, setPath] = useState(currentPath);
   const [data, setData] = useState<AppData>(emptyData);
   const [session, setSession] = useState<Session | null>(null);
+  const [authReady, setAuthReady] = useState(!isConfigured);
   const [profile, setProfile] = useState<Coordinator | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
   const [loading, setLoading] = useState(isConfigured);
   const [error, setError] = useState("");
   const [authNotice, setAuthNotice] = useState("");
@@ -107,11 +109,22 @@ export default function App() {
   useEffect(() => {
     if (!supabase) return;
     const client = supabase;
+    let active = true;
     void client.auth.getSession().then(({ data: result }) => {
+      if (!active) return;
       setSession(result.session);
+      if (result.session?.user) setProfileLoading(true);
+      setAuthReady(true);
     });
     const { data: listener } = client.auth.onAuthStateChange((event, next) => {
       setSession(next);
+      setAuthReady(true);
+      if (next?.user) {
+        setProfileLoading(true);
+      } else {
+        setProfile(null);
+        setProfileLoading(false);
+      }
       if (event === "SIGNED_IN" && next?.user) {
         const isOAuthReturn =
           window.location.search.includes("code=") ||
@@ -124,7 +137,10 @@ export default function App() {
         }
       }
     });
-    return () => listener.subscription.unsubscribe();
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
   }, []);
 
   // Root-level auto-registration for pending coordinator requests
@@ -174,54 +190,50 @@ export default function App() {
   const reloadProfile = useCallback(async () => {
     if (!supabase || !session?.user) {
       setProfile(null);
+      setProfileLoading(false);
       return;
     }
     const client = supabase;
-    let { data: row, error: lookupError } = await client
-      .from("prov_coordinators")
-      .select("id,username,fullname,email,is_admin,auth_user_id,must_change_password")
-      .eq("auth_user_id", session.user.id)
-      .maybeSingle();
-    if (lookupError) {
-      const { data: fallbackRow, error: fallbackError } = await client
-        .from("prov_coordinators")
-        .select("id,username,fullname,is_admin,auth_user_id,must_change_password")
-        .eq("auth_user_id", session.user.id)
-        .maybeSingle();
-      if (!fallbackError && fallbackRow) {
-        row = fallbackRow as typeof row;
+    setProfileLoading(true);
+    try {
+      // Verify the session against Supabase Auth so deleted/revoked accounts cannot use cached tokens
+      const { data: userData, error: userError } = await client.auth.getUser();
+      if (
+        userError &&
+        (userError.status === 401 ||
+          userError.status === 403 ||
+          userError.code === "session_not_found" ||
+          userError.code === "user_not_found")
+      ) {
+        await client.auth.signOut();
+        setSession(null);
+        setProfile(null);
+        return;
       }
-    }
+      const userId = userData.user?.id ?? session.user.id;
 
-    // If not found by auth_user_id, match by email to link Google sign-in to existing coordinator profile!
-    if (!row && session.user.email) {
-      const email = session.user.email.trim().toLowerCase();
-      if (!email.endsWith("@accounts.provmeet.example.com")) {
-        const { data: emailRow } = await client
+      let { data: row, error: lookupError } = await client
+        .from("prov_coordinators")
+        .select("id,username,fullname,email,is_admin,auth_user_id,must_change_password")
+        .eq("auth_user_id", userId)
+        .maybeSingle();
+      if (lookupError) {
+        const { data: fallbackRow, error: fallbackError } = await client
           .from("prov_coordinators")
-          .select("id,username,fullname,email,is_admin,auth_user_id,must_change_password")
-          .ilike("email", email)
+          .select("id,username,fullname,is_admin,auth_user_id,must_change_password")
+          .eq("auth_user_id", userId)
           .maybeSingle();
-        if (emailRow) {
-          row = emailRow;
-          // Auto-link this Google auth user to the existing coordinator record
-          try {
-            await client
-              .from("prov_coordinators")
-              .update({ auth_user_id: session.user.id })
-              .eq("id", emailRow.id);
-            await client
-              .from("prov_coordinator_requests")
-              .delete()
-              .eq("auth_user_id", session.user.id);
-          } catch (linkErr) {
-            console.warn("Could not auto-link auth_user_id:", linkErr);
-          }
+        if (!fallbackError && fallbackRow) {
+          row = fallbackRow as typeof row;
         }
       }
-    }
 
-    setProfile(row as Coordinator | null);
+      setProfile(row as Coordinator | null);
+    } catch (cause) {
+      console.warn("Could not verify coordinator profile:", cause);
+    } finally {
+      setProfileLoading(false);
+    }
   }, [session]);
 
   useEffect(() => {
@@ -378,14 +390,23 @@ export default function App() {
         </p>
       </section>
     );
-  else if (loading)
+  else if (loading || ((authRequired || path === "/login") && (!authReady || (profileLoading && !profile))))
     content = (
       <div className="panel state-message" role="status">
-        Loading meet data…
+        {loading ? "Loading meet data…" : "Verifying session…"}
       </div>
     );
   else if (authRequired && !staff)
-    content = (
+    content = session?.user ? (
+      <section className="panel state-message">
+        <h1>Approval required</h1>
+        <p>
+          Signed in as <strong>{session.user.email}</strong>. Your coordinator
+          registration is awaiting administrator approval.
+        </p>
+        <button onClick={() => navigate("/login")}>View Approval Status</button>
+      </section>
+    ) : (
       <section className="panel state-message">
         <h1>Sign-in required</h1>
         <p>Sign in to manage events and view staff reports.</p>
