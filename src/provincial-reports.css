@@ -1088,9 +1088,14 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
-.cong-add-grid label {
+.cong-add-grid label,
+.cong-add-field {
   display: grid;
   gap: 5px;
+  align-content: start;
+}
+.cong-add-grid label,
+.cong-add-field > span {
   font-size: 0.78rem;
   font-weight: 800;
 }
@@ -1136,7 +1141,7 @@
 }
 .cong-edit-table {
   width: 100%;
-  min-width: 980px;
+  min-width: 1180px;
   border-collapse: collapse;
 }
 .cong-edit-table th {
@@ -1159,25 +1164,36 @@
   vertical-align: top;
 }
 .cong-edit-table td:nth-child(2) {
-  width: 24%;
+  width: 18%;
+  min-width: 190px;
 }
 .cong-edit-table td:nth-child(3) {
-  width: 25%;
+  width: 14%;
+  min-width: 155px;
 }
 .cong-edit-table td:nth-child(4) {
-  width: 14%;
+  width: 16%;
+  min-width: 175px;
 }
 .cong-edit-table td:nth-child(5) {
-  width: 10%;
-  min-width: 104px;
+  width: 18%;
+  min-width: 180px;
 }
 .cong-edit-table td:nth-child(6) {
-  width: 11%;
-  min-width: 112px;
+  width: 10%;
+  min-width: 115px;
 }
 .cong-edit-table td:nth-child(7) {
-  width: 16%;
-  min-width: 148px;
+  width: 7%;
+  min-width: 92px;
+}
+.cong-edit-table td:nth-child(8) {
+  width: 7%;
+  min-width: 90px;
+}
+.cong-edit-table td:nth-child(9) {
+  width: 10%;
+  min-width: 125px;
 }
 .cong-edit-table td > * + * {
   margin-top: 7px;

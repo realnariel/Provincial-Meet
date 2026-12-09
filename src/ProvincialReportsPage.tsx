@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppData } from "./App";
 import { eventAwards } from "./awards";
+import { collectSchoolOptions, DistrictField, SchoolField } from "./DelegationFields";
 import {
   bulkDeleteQualifiers,
   loadQualifiers,
@@ -1940,6 +1941,8 @@ function EditQualifiersReport({
     event_id: scopedEvents[0]?.id ?? 0,
     participant_name: "",
     team: "",
+    specific_district: "",
+    school: "",
     role: "Athlete",
     tshirt_size: "",
     shoe_size: "",
@@ -1958,6 +1961,7 @@ function EditQualifiersReport({
     () => new Map(scopedEvents.map((event) => [event.id, event])),
     [scopedEvents],
   );
+  const schoolOptions = useMemo(() => collectSchoolOptions(rows), [rows]);
   const normalizedQuery = nameQuery.trim().toLocaleLowerCase();
   const visible = rows.filter((item) => {
     const event = eventById.get(item.event_id);
@@ -2073,7 +2077,11 @@ function EditQualifiersReport({
               <select
                 value={newItem.team}
                 onChange={(event) =>
-                  setNewItem({ ...newItem, team: event.target.value })
+                  setNewItem({
+                    ...newItem,
+                    team: event.target.value,
+                    specific_district: "",
+                  })
                 }
               >
                 <option value="">-- Select Team --</option>
@@ -2082,6 +2090,28 @@ function EditQualifiersReport({
                 ))}
               </select>
             </label>
+            <div className="cong-add-field">
+              <span>District</span>
+              <DistrictField
+                team={newItem.team || null}
+                teams={data.teams}
+                value={newItem.specific_district}
+                onChange={(value) =>
+                  setNewItem({ ...newItem, specific_district: value })
+                }
+                label="New participant district"
+              />
+            </div>
+            <div className="cong-add-field">
+              <label htmlFor="edit-qualifiers-add-school">School</label>
+              <SchoolField
+                id="edit-qualifiers-add-school"
+                label="New participant school"
+                value={newItem.school}
+                options={schoolOptions}
+                onChange={(value) => setNewItem({ ...newItem, school: value })}
+              />
+            </div>
             <label>
               Role
               <select
@@ -2154,6 +2184,8 @@ function EditQualifiersReport({
                     event_id: newItem.event_id,
                     participant_name: newItem.participant_name,
                     team: newItem.team || null,
+                    specific_district: newItem.specific_district.trim() || null,
+                    school: newItem.school.trim() || null,
                     role: newItem.role,
                     tshirt_size: newItem.tshirt_size || null,
                     shoe_size: newItem.shoe_size.trim() || null,
@@ -2162,6 +2194,8 @@ function EditQualifiersReport({
                   setNewItem({
                     ...newItem,
                     participant_name: "",
+                    specific_district: "",
+                    school: "",
                     tshirt_size: "",
                     shoe_size: "",
                     contact_number: "",
@@ -2324,6 +2358,8 @@ function EditQualifiersReport({
                 />
               </th>
               <th>Participant Name &amp; Team</th>
+              <th>District</th>
+              <th>School</th>
               <th>Event &amp; Sport</th>
               <th>Role</th>
               <th>T-Shirt Size</th>
@@ -2358,7 +2394,10 @@ function EditQualifiersReport({
                   <select
                     value={item.team ?? ""}
                     onChange={(event) =>
-                      update(item.id, { team: event.target.value || null })
+                      update(item.id, {
+                        team: event.target.value || null,
+                        specific_district: null,
+                      })
                     }
                   >
                     <option value="">-- Select Team --</option>
@@ -2366,6 +2405,28 @@ function EditQualifiersReport({
                       <option key={value}>{value}</option>
                     ))}
                   </select>
+                </td>
+                <td data-label="District">
+                  <DistrictField
+                    team={item.team}
+                    teams={data.teams}
+                    value={item.specific_district ?? ""}
+                    onChange={(value) =>
+                      update(item.id, { specific_district: value || null })
+                    }
+                    label={`District for ${item.participant_name}`}
+                  />
+                </td>
+                <td data-label="School">
+                  <SchoolField
+                    id={`edit-qualifiers-school-${item.id}`}
+                    label={`School for ${item.participant_name}`}
+                    value={item.school ?? ""}
+                    options={schoolOptions}
+                    onChange={(value) =>
+                      update(item.id, { school: value || null })
+                    }
+                  />
                 </td>
                 <td data-label="Event & Sport">
                   <select
@@ -2440,7 +2501,7 @@ function EditQualifiersReport({
             ))}
             {!visible.length && (
               <tr>
-                <td colSpan={7}>
+                <td colSpan={9}>
                   No qualifier records match the current filters.
                 </td>
               </tr>
