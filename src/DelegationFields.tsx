@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { districtsForTeam } from "./districts";
 import type { Qualifier, Team } from "./types";
 
@@ -13,7 +13,7 @@ export function collectSchoolOptions(rows: Pick<Qualifier, "school">[]): string[
   return [...names.values()].sort((a, b) => a.localeCompare(b));
 }
 
-export function DistrictField({
+export const DistrictField = memo(function DistrictField({
   team,
   teams,
   value,
@@ -71,9 +71,9 @@ export function DistrictField({
       )}
     </div>
   );
-}
+});
 
-export function SchoolField({
+export const SchoolField = memo(function SchoolField({
   id,
   label,
   value,
@@ -187,4 +187,4 @@ export function SchoolField({
       )}
     </div>
   );
-}
+});

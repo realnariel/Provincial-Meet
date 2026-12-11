@@ -1,4 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { AppData } from "./App";
 import { eventAwards } from "./awards";
 import { collectSchoolOptions, DistrictField, SchoolField } from "./DelegationFields";
@@ -1925,6 +1933,163 @@ function QualifierSummary({ rows }: { rows: Qualifier[] }) {
   );
 }
 
+const EDIT_QUALIFIERS_PAGE_SIZE = 50;
+
+const EditQualifierEventOptions = memo(function EditQualifierEventOptions({
+  events,
+}: {
+  events: MeetEvent[];
+}) {
+  return (
+    <>
+      {events.map((value) => (
+        <option key={value.id} value={value.id}>
+          {value.title} · {value.sport_name} · {value.division}
+        </option>
+      ))}
+    </>
+  );
+});
+
+const EditQualifierTeamOptions = memo(function EditQualifierTeamOptions({
+  teams,
+}: {
+  teams: string[];
+}) {
+  return (
+    <>
+      {teams.map((value) => (
+        <option key={value}>{value}</option>
+      ))}
+    </>
+  );
+});
+
+const EditQualifierRow = memo(function EditQualifierRow({
+  item,
+  checked,
+  teams,
+  teamNames,
+  schoolOptions,
+  sortedEvents,
+  onToggleSelect,
+  onUpdate,
+}: {
+  item: Qualifier;
+  checked: boolean;
+  teams: AppData["teams"];
+  teamNames: string[];
+  schoolOptions: string[];
+  sortedEvents: MeetEvent[];
+  onToggleSelect: (id: string, checked: boolean) => void;
+  onUpdate: (id: string, values: Partial<Qualifier>) => void;
+}) {
+  return (
+    <tr>
+      <td data-label="Select">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(event) => onToggleSelect(item.id, event.target.checked)}
+        />
+      </td>
+      <td data-label="Participant Name & Team">
+        <input
+          required
+          value={item.participant_name}
+          onChange={(event) =>
+            onUpdate(item.id, { participant_name: event.target.value })
+          }
+        />
+        <select
+          value={item.team ?? ""}
+          onChange={(event) =>
+            onUpdate(item.id, {
+              team: event.target.value || null,
+              specific_district: null,
+            })
+          }
+        >
+          <option value="">-- Select Team --</option>
+          <EditQualifierTeamOptions teams={teamNames} />
+        </select>
+      </td>
+      <td data-label="District">
+        <DistrictField
+          team={item.team}
+          teams={teams}
+          value={item.specific_district ?? ""}
+          onChange={(value) =>
+            onUpdate(item.id, { specific_district: value || null })
+          }
+          label={`District for ${item.participant_name}`}
+        />
+      </td>
+      <td data-label="School">
+        <SchoolField
+          id={`edit-qualifiers-school-${item.id}`}
+          label={`School for ${item.participant_name}`}
+          value={item.school ?? ""}
+          options={schoolOptions}
+          onChange={(value) => onUpdate(item.id, { school: value || null })}
+        />
+      </td>
+      <td data-label="Event & Sport">
+        <select
+          value={item.event_id}
+          onChange={(event) =>
+            onUpdate(item.id, { event_id: Number(event.target.value) })
+          }
+        >
+          <EditQualifierEventOptions events={sortedEvents} />
+        </select>
+      </td>
+      <td data-label="Role">
+        <select
+          value={item.role ?? "Athlete"}
+          onChange={(event) => onUpdate(item.id, { role: event.target.value })}
+        >
+          {["Athlete", "Coach", "Assistant Coach", "Chaperon"].map((value) => (
+            <option key={value}>{value}</option>
+          ))}
+        </select>
+      </td>
+      <td data-label="T-Shirt Size">
+        <select
+          value={item.tshirt_size ?? ""}
+          onChange={(event) =>
+            onUpdate(item.id, { tshirt_size: event.target.value || null })
+          }
+        >
+          <option value="">--</option>
+          {TSHIRT_SIZES.map((value) => (
+            <option key={value}>{value}</option>
+          ))}
+        </select>
+      </td>
+      <td data-label="Shoe Size">
+        <input
+          placeholder="Optional"
+          value={item.shoe_size ?? ""}
+          onChange={(event) =>
+            onUpdate(item.id, { shoe_size: event.target.value || null })
+          }
+        />
+      </td>
+      <td data-label="Contact Number">
+        <input
+          type="tel"
+          placeholder="Optional"
+          value={item.contact_number ?? ""}
+          onChange={(event) =>
+            onUpdate(item.id, { contact_number: event.target.value || null })
+          }
+        />
+      </td>
+    </tr>
+  );
+});
+
 function EditQualifiersReport({
   data,
   scopedEvents,
@@ -1942,8 +2107,11 @@ function EditQualifiersReport({
     reset,
   } = useReportFilters("qualifiers");
   const [rows, setRows] = useState<Qualifier[]>([]);
+  const [schoolOptions, setSchoolOptions] = useState<string[]>([]);
   const [nameQuery, setNameQuery] = useState("");
+  const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string[]>([]);
+  const [dirtyIds, setDirtyIds] = useState<Set<string>>(() => new Set());
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1961,7 +2129,10 @@ function EditQualifiersReport({
   });
   useEffect(() => {
     void loadQualifiers()
-      .then((loaded) => setRows(loaded.slice().sort(compareQualifiersByName)))
+      .then((loaded) => {
+        setRows(loaded.slice().sort(compareQualifiersByName));
+        setSchoolOptions(collectSchoolOptions(loaded));
+      })
       .catch((cause) =>
         setError(
           cause instanceof Error ? cause.message : "Could not load qualifiers.",
@@ -1972,38 +2143,84 @@ function EditQualifiersReport({
     () => new Map(scopedEvents.map((event) => [event.id, event])),
     [scopedEvents],
   );
-  const schoolOptions = useMemo(() => collectSchoolOptions(rows), [rows]);
+  const sortedEvents = useMemo(
+    () => scopedEvents.slice().sort(eventSort),
+    [scopedEvents],
+  );
   const normalizedQuery = nameQuery.trim().toLocaleLowerCase();
-  const visible = rows.filter((item) => {
-    const event = eventById.get(item.event_id);
-    return (
-      Boolean(event) &&
-      (!normalizedQuery ||
-        item.participant_name.toLocaleLowerCase().includes(normalizedQuery)) &&
-      (!filters.sports.length ||
-        filters.sports.includes(event?.sport_name ?? "")) &&
-      (!filters.events.length ||
-        filters.events.includes(String(item.event_id))) &&
-      (!filters.divisions.length ||
-        filters.divisions.includes(event!.division)) &&
-      (!filters.teams.length || filters.teams.includes(item.team ?? ""))
-    );
-  });
-  const sports = [
-    ...new Set(
-      scopedEvents
-        .map((event) => event.sport_name)
-        .filter((value): value is string => Boolean(value)),
-    ),
-  ].sort();
-  const teamNames = data.teams.map((item) => item.name).sort();
-  const update = (id: string, values: Partial<Qualifier>) =>
+  const visible = useMemo(
+    () =>
+      rows.filter((item) => {
+        const event = eventById.get(item.event_id);
+        return (
+          Boolean(event) &&
+          (!normalizedQuery ||
+            item.participant_name.toLocaleLowerCase().includes(normalizedQuery)) &&
+          (!filters.sports.length ||
+            filters.sports.includes(event?.sport_name ?? "")) &&
+          (!filters.events.length ||
+            filters.events.includes(String(item.event_id))) &&
+          (!filters.divisions.length ||
+            filters.divisions.includes(event!.division)) &&
+          (!filters.teams.length || filters.teams.includes(item.team ?? ""))
+        );
+      }),
+    [rows, eventById, normalizedQuery, filters],
+  );
+  useEffect(() => {
+    setPage(1);
+  }, [normalizedQuery, filters]);
+  const totalPages = Math.max(
+    1,
+    Math.ceil(visible.length / EDIT_QUALIFIERS_PAGE_SIZE),
+  );
+  const safePage = Math.min(page, totalPages);
+  const pageStart = (safePage - 1) * EDIT_QUALIFIERS_PAGE_SIZE;
+  const pageRows = useMemo(
+    () => visible.slice(pageStart, pageStart + EDIT_QUALIFIERS_PAGE_SIZE),
+    [visible, pageStart],
+  );
+  const selectedSet = useMemo(() => new Set(selected), [selected]);
+  const sports = useMemo(
+    () =>
+      [
+        ...new Set(
+          scopedEvents
+            .map((event) => event.sport_name)
+            .filter((value): value is string => Boolean(value)),
+        ),
+      ].sort(),
+    [scopedEvents],
+  );
+  const teamNames = useMemo(
+    () => data.teams.map((item) => item.name).sort(),
+    [data.teams],
+  );
+  const update = useCallback((id: string, values: Partial<Qualifier>) => {
     setRows((current) =>
       current.map((item) => (item.id === id ? { ...item, ...values } : item)),
     );
+    setDirtyIds((current) => {
+      if (current.has(id)) return current;
+      const next = new Set(current);
+      next.add(id);
+      return next;
+    });
+  }, []);
+  const toggleSelect = useCallback((id: string, checked: boolean) => {
+    setSelected((current) =>
+      checked
+        ? current.includes(id)
+          ? current
+          : [...current, id]
+        : current.filter((item) => item !== id),
+    );
+  }, []);
   const reload = async () => {
     const loaded = await loadQualifiers();
     setRows(loaded.slice().sort(compareQualifiersByName));
+    setSchoolOptions(collectSchoolOptions(loaded));
+    setDirtyIds(new Set());
     setSelected([]);
   };
   const doWork = async (work: () => Promise<void>, success: string) => {
@@ -2060,14 +2277,9 @@ function EditQualifiersReport({
                   })
                 }
               >
-                {scopedEvents
-                  .slice()
-                  .sort(eventSort)
-                  .map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.title} · {item.sport_name} · {item.division}
-                    </option>
-                  ))}
+                {scopedEvents.length > 0 && (
+                  <EditQualifierEventOptions events={sortedEvents} />
+                )}
               </select>
             </label>
             <label>
@@ -2288,7 +2500,9 @@ function EditQualifiersReport({
             </button>
           </div>
           <span>
-            {visible.length} participant record{visible.length === 1 ? "" : "s"}
+            {visible.length
+              ? `Showing ${pageStart + 1}–${Math.min(pageStart + EDIT_QUALIFIERS_PAGE_SIZE, visible.length)} of ${visible.length} participant record${visible.length === 1 ? "" : "s"}`
+              : "0 participant records"}
           </span>
         </div>
       </div>
@@ -2329,17 +2543,51 @@ function EditQualifiersReport({
           <button
             type="button"
             disabled={busy || !visible.length}
-            onClick={() =>
+            onClick={() => {
+              const changed = rows.filter((item) => dirtyIds.has(item.id));
+              if (!changed.length) {
+                setError("");
+                setNotice("No unsaved changes.");
+                return;
+              }
               void doWork(
-                () => saveQualifiers(visible),
-                "All qualifier changes saved.",
-              )
-            }
+                () => saveQualifiers(changed),
+                `Saved ${changed.length} updated qualifier record${changed.length === 1 ? "" : "s"}.`,
+              );
+            }}
           >
-            <i className="bi bi-save" /> {busy ? "Saving…" : "Save All Changes"}
+            <i className="bi bi-save" />{" "}
+            {busy
+              ? "Saving…"
+              : dirtyIds.size
+                ? `Save Changes (${dirtyIds.size})`
+                : "Save All Changes"}
           </button>
         </div>
       </div>
+      {totalPages > 1 && (
+        <div className="cong-pagination" aria-label="Participant pages">
+          <button
+            type="button"
+            className="button-outline"
+            disabled={safePage <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            ← Previous
+          </button>
+          <span>
+            Page {safePage} of {totalPages}
+          </span>
+          <button
+            type="button"
+            className="button-outline"
+            disabled={safePage >= totalPages}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+          >
+            Next →
+          </button>
+        </div>
+      )}
       <div className="table-scroll">
         <table className="cong-edit-table">
           <thead>
@@ -2347,10 +2595,10 @@ function EditQualifiersReport({
               <th>
                 <input
                   type="checkbox"
-                  aria-label="Select all visible participants"
+                  aria-label="Select all participants on this page"
                   checked={
-                    Boolean(visible.length) &&
-                    visible.every((item) => selected.includes(item.id))
+                    Boolean(pageRows.length) &&
+                    pageRows.every((item) => selectedSet.has(item.id))
                   }
                   onChange={(event) =>
                     setSelected(
@@ -2358,11 +2606,11 @@ function EditQualifiersReport({
                         ? [
                             ...new Set([
                               ...selected,
-                              ...visible.map((item) => item.id),
+                              ...pageRows.map((item) => item.id),
                             ]),
                           ]
                         : selected.filter(
-                            (id) => !visible.some((item) => item.id === id),
+                            (id) => !pageRows.some((item) => item.id === id),
                           ),
                     )
                   }
@@ -2379,136 +2627,18 @@ function EditQualifiersReport({
             </tr>
           </thead>
           <tbody>
-            {visible.map((item) => (
-              <tr key={item.id}>
-                <td data-label="Select">
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(item.id)}
-                    onChange={(event) =>
-                      setSelected(
-                        event.target.checked
-                          ? [...selected, item.id]
-                          : selected.filter((id) => id !== item.id),
-                      )
-                    }
-                  />
-                </td>
-                <td data-label="Participant Name & Team">
-                  <input
-                    required
-                    value={item.participant_name}
-                    onChange={(event) =>
-                      update(item.id, { participant_name: event.target.value })
-                    }
-                  />
-                  <select
-                    value={item.team ?? ""}
-                    onChange={(event) =>
-                      update(item.id, {
-                        team: event.target.value || null,
-                        specific_district: null,
-                      })
-                    }
-                  >
-                    <option value="">-- Select Team --</option>
-                    {teamNames.map((value) => (
-                      <option key={value}>{value}</option>
-                    ))}
-                  </select>
-                </td>
-                <td data-label="District">
-                  <DistrictField
-                    team={item.team}
-                    teams={data.teams}
-                    value={item.specific_district ?? ""}
-                    onChange={(value) =>
-                      update(item.id, { specific_district: value || null })
-                    }
-                    label={`District for ${item.participant_name}`}
-                  />
-                </td>
-                <td data-label="School">
-                  <SchoolField
-                    id={`edit-qualifiers-school-${item.id}`}
-                    label={`School for ${item.participant_name}`}
-                    value={item.school ?? ""}
-                    options={schoolOptions}
-                    onChange={(value) =>
-                      update(item.id, { school: value || null })
-                    }
-                  />
-                </td>
-                <td data-label="Event & Sport">
-                  <select
-                    value={item.event_id}
-                    onChange={(event) =>
-                      update(item.id, { event_id: Number(event.target.value) })
-                    }
-                  >
-                    {scopedEvents
-                      .slice()
-                      .sort(eventSort)
-                      .map((value) => (
-                        <option key={value.id} value={value.id}>
-                          {value.title} · {value.sport_name} · {value.division}
-                        </option>
-                      ))}
-                  </select>
-                </td>
-                <td data-label="Role">
-                  <select
-                    value={item.role ?? "Athlete"}
-                    onChange={(event) =>
-                      update(item.id, { role: event.target.value })
-                    }
-                  >
-                    {["Athlete", "Coach", "Assistant Coach", "Chaperon"].map(
-                      (value) => (
-                        <option key={value}>{value}</option>
-                      ),
-                    )}
-                  </select>
-                </td>
-                <td data-label="T-Shirt Size">
-                  <select
-                    value={item.tshirt_size ?? ""}
-                    onChange={(event) =>
-                      update(item.id, {
-                        tshirt_size: event.target.value || null,
-                      })
-                    }
-                  >
-                    <option value="">--</option>
-                    {TSHIRT_SIZES.map((value) => (
-                      <option key={value}>{value}</option>
-                    ))}
-                  </select>
-                </td>
-                <td data-label="Shoe Size">
-                  <input
-                    placeholder="Optional"
-                    value={item.shoe_size ?? ""}
-                    onChange={(event) =>
-                      update(item.id, {
-                        shoe_size: event.target.value || null,
-                      })
-                    }
-                  />
-                </td>
-                <td data-label="Contact Number">
-                  <input
-                    type="tel"
-                    placeholder="Optional"
-                    value={item.contact_number ?? ""}
-                    onChange={(event) =>
-                      update(item.id, {
-                        contact_number: event.target.value || null,
-                      })
-                    }
-                  />
-                </td>
-              </tr>
+            {pageRows.map((item) => (
+              <EditQualifierRow
+                key={item.id}
+                item={item}
+                checked={selectedSet.has(item.id)}
+                teams={data.teams}
+                teamNames={teamNames}
+                schoolOptions={schoolOptions}
+                sortedEvents={sortedEvents}
+                onToggleSelect={toggleSelect}
+                onUpdate={update}
+              />
             ))}
             {!visible.length && (
               <tr>
@@ -2520,6 +2650,29 @@ function EditQualifiersReport({
           </tbody>
         </table>
       </div>
+      {totalPages > 1 && (
+        <div className="cong-pagination" aria-label="Participant pages bottom">
+          <button
+            type="button"
+            className="button-outline"
+            disabled={safePage <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            ← Previous
+          </button>
+          <span>
+            Page {safePage} of {totalPages}
+          </span>
+          <button
+            type="button"
+            className="button-outline"
+            disabled={safePage >= totalPages}
+            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+          >
+            Next →
+          </button>
+        </div>
+      )}
     </section>
   );
 }

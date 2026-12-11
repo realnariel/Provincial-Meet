@@ -1139,6 +1139,21 @@
   padding: 7px 13px;
   text-transform: none;
 }
+.cong-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0;
+  color: #4d5752;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.cong-pagination button {
+  min-height: 36px;
+  padding: 6px 14px;
+  text-transform: none;
+}
 .cong-edit-table {
   width: 100%;
   min-width: 1180px;
