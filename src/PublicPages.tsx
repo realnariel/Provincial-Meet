@@ -1,7 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { AppData } from "./App";
 import { awardTeamNames, eventAwards } from "./awards";
-import { MEET_DATE, MEET_OPENING_AT, MEET_VENUE } from "./meet-config";
+import {
+  databaseTimestamp,
+  latestCompletedEventDate,
+  MEET_DATE,
+  MEET_OPENING_AT,
+  MEET_VENUE,
+} from "./meet-config";
 import {
   compareMedals,
   DIVISIONS,
@@ -104,16 +110,9 @@ const filters: DivisionFilter[] = ["Overall", ...DIVISIONS];
 const awarded = (row: { gold: number; silver: number; bronze: number }) =>
   row.gold + row.silver + row.bronze;
 
-function databaseTimestamp(value: string) {
-  const hasTimeZone = /[zZ]|[+-]\d\d:\d\d$/.test(value);
-  return new Date(hasTimeZone ? value : `${value}Z`);
-}
-
 function lastUpdated(events: MeetEvent[]) {
-  const latest = [...events]
-    .filter((event) => event.status === "Completed" && event.updatedat)
-    .sort((a, b) => (b.updatedat ?? "").localeCompare(a.updatedat ?? ""))[0];
-  return latest?.updatedat
+  const latestDate = latestCompletedEventDate(events);
+  return latestDate
     ? new Intl.DateTimeFormat("en-PH", {
         month: "short",
         day: "numeric",
@@ -121,7 +120,7 @@ function lastUpdated(events: MeetEvent[]) {
         hour: "numeric",
         minute: "2-digit",
         timeZone: "Asia/Manila",
-      }).format(databaseTimestamp(latest.updatedat))
+      }).format(latestDate)
     : "Awaiting results";
 }
 function MedalPill({

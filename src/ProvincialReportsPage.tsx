@@ -8,7 +8,12 @@ import {
   saveQualifier,
   saveQualifiers,
 } from "./data";
-import { MEET_DATE, MEET_VENUE } from "./meet-config";
+import {
+  latestCompletedEventDate,
+  MEET_DATE,
+  MEET_FINALIZED,
+  MEET_VENUE,
+} from "./meet-config";
 import {
   compareMedals,
   compareQualifiersByName,
@@ -60,7 +65,7 @@ const reportNames: Record<Report, string> = {
   "edit-qualifiers": "Edit Qualifiers",
 };
 
-function timestamp() {
+function timestamp(date = new Date()) {
   return new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Manila",
     month: "long",
@@ -68,7 +73,7 @@ function timestamp() {
     year: "numeric",
     hour: "numeric",
     minute: "2-digit",
-  }).format(new Date());
+  }).format(date);
 }
 
 function reportWinnerNames(value: string | null) {
@@ -855,7 +860,13 @@ function GeneralReport({ data, navigate }: { data: AppData; navigate: Nav }) {
           </div>
           <div className="cong-tally-title">Official Medal Tally</div>
           <p className="cong-as-of">
-            As of <strong>{timestamp()}</strong>
+            As of{" "}
+            <strong>
+              {timestamp(
+                (MEET_FINALIZED && latestCompletedEventDate(data.events)) ||
+                  new Date(),
+              )}
+            </strong>
           </p>
           <div className="cong-tally-grid">
             {(

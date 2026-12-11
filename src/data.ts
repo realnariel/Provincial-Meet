@@ -1,3 +1,4 @@
+import { MEET_FINALIZED } from "./meet-config";
 import { requireSupabase, supabase } from "./supabase";
 import type {
   Coordinator,
@@ -254,9 +255,12 @@ export async function saveEvent(
     const { error } = await db.from("prov_events").update(payload).eq("id", event.id);
     if (error) throw error;
   } else {
-    const { data: inserted, error } = await db
-      .from("prov_events")
-      .insert(payload)
+    const query = MEET_FINALIZED
+      ? db
+          .from("prov_events")
+          .insert({ ...payload, updatedat: null, last_updated_by: null })
+      : db.from("prov_events").insert(payload);
+    const { data: inserted, error } = await query
       .select("id")
       .single();
     if (error) throw error;
@@ -332,8 +336,14 @@ export async function saveQualifier(
     tshirt_size: qualifier.tshirt_size || null,
     shoe_size: qualifier.shoe_size?.trim() || null,
     contact_number: qualifier.contact_number?.trim() || null,
-    updated_by: userData.user?.id ?? null,
-    updated_at: new Date().toISOString(),
+    ...(qualifier.id && MEET_FINALIZED
+      ? {}
+      : MEET_FINALIZED
+        ? { updated_by: null }
+        : {
+            updated_by: userData.user?.id ?? null,
+            updated_at: new Date().toISOString(),
+          }),
   };
   const query = qualifier.id
     ? db.from("prov_qualifiers").update(payload).eq("id", qualifier.id)
@@ -371,8 +381,12 @@ export async function saveQualifiers(qualifiers: Qualifier[]) {
       tshirt_size: item.tshirt_size || null,
       shoe_size: item.shoe_size?.trim() || null,
       contact_number: item.contact_number?.trim() || null,
-      updated_by: userData.user?.id ?? null,
-      updated_at: updatedAt,
+      ...(MEET_FINALIZED
+        ? { updated_by: item.updated_by, updated_at: item.updated_at }
+        : {
+            updated_by: userData.user?.id ?? null,
+            updated_at: updatedAt,
+          }),
     })),
   );
   if (error) throw error;
@@ -402,7 +416,9 @@ export async function bulkAddQualifiers(
       event_id: eventId,
       participant_name,
       ...fields,
-      updated_by: userData.user?.id ?? null,
+      ...(MEET_FINALIZED
+        ? { updated_by: null }
+        : { updated_by: userData.user?.id ?? null }),
     })),
   );
   if (error) throw error;
