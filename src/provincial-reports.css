@@ -951,41 +951,56 @@
   width: 100%;
   min-width: 0;
   table-layout: fixed;
+  font-size: 0.74rem;
+}
+.cong-qualifier-sheet .qualifier-table--participant th,
+.cong-qualifier-sheet .qualifier-table--participant td {
+  padding: 5px 5px;
+}
+.cong-qualifier-sheet .qualifier-table--participant thead th {
+  font-size: 0.68rem;
+  line-height: 1.15;
 }
 .qualifier-table--participant .qualifier-col-sports {
-  width: 5%;
+  width: 4%;
 }
 .qualifier-table--participant .qualifier-col-name {
-  width: 26%;
+  width: 23%;
 }
 .qualifier-table--participant .qualifier-col-team {
-  width: 13%;
+  width: 10%;
 }
 .qualifier-table--participant .qualifier-col-district {
-  width: 18%;
+  width: 12%;
 }
-.qualifier-table--participant .qualifier-col-role {
-  width: 13%;
+.qualifier-table--participant .qualifier-col-school {
+  width: 20%;
+}
+.qualifier-table--participant .qualifier-col-contact {
+  width: 11%;
 }
 .qualifier-table--participant .qualifier-col-shirt {
-  width: 9%;
-}
-.qualifier-table--participant .qualifier-col-shoe {
-  width: 9%;
-}
-.qualifier-table--participant .qualifier-col-total {
   width: 7%;
 }
-.cong-qualifier-sheet .qualifier-table--participant .qualifier-person-name,
-.cong-qualifier-sheet .qualifier-table--participant .qualifier-person-team {
-  white-space: normal;
-  overflow-wrap: anywhere;
+.qualifier-table--participant .qualifier-col-shoe {
+  width: 7%;
 }
-.qualifier-table--participant thead th:nth-last-child(-n + 3),
+.qualifier-table--participant .qualifier-col-total {
+  width: 6%;
+}
+.cong-qualifier-sheet
+  .qualifier-table--participant
+  tbody
+  tr:not(.division-row):not(.sport-total):not(.participant-group)
+  td {
+  white-space: nowrap;
+  overflow: hidden;
+}
+.qualifier-table--participant thead th:nth-last-child(-n + 4),
 .qualifier-table--participant
   tbody
   tr:not(.division-row):not(.sport-total):not(.participant-group)
-  td:nth-last-child(-n + 3) {
+  td:nth-last-child(-n + 4) {
   text-align: center;
 }
 .qualifier-table thead th {
@@ -1047,6 +1062,55 @@
 }
 .cong-qualifier-sheet .cong-report-signatures > div {
   flex: 0 1 220px;
+}
+.cong-size-breakdown-sheet {
+  margin-top: 24px;
+}
+.cong-size-division {
+  margin-top: 18px;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+.cong-size-division-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 7px 10px;
+  border: 1px solid #333;
+  border-bottom: 0;
+  background: #dde4e0;
+  font-size: 0.85rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+.cong-size-tables {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid #333;
+  background: #fff;
+}
+.cong-size-tables h4 {
+  margin: 0 0 6px;
+  color: #123f2d;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+}
+.cong-size-tables .cong-official-table {
+  min-width: 0;
+}
+.cong-size-tables th:first-child {
+  text-align: left;
+}
+.cong-size-tables td:last-child,
+.cong-size-tables th:last-child {
+  width: 28%;
+  text-align: center;
+}
+.cong-size-total-row td {
+  background: #f5e8c7;
+  font-weight: 800;
 }
 .cong-qualifier-editor {
   padding: clamp(18px, 3vw, 34px);
@@ -1437,6 +1501,9 @@
   .cong-edit-table td:first-child {
     text-align: left;
   }
+  .cong-size-tables {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 600px) {
@@ -1521,6 +1588,21 @@
   }
   .cong-official-table {
     min-width: 0 !important;
+  }
+  .cong-table-scroll {
+    overflow: visible !important;
+  }
+  .cong-qualifier-sheet .qualifier-table--participant {
+    font-size: 0.68rem !important;
+  }
+  .cong-qualifier-sheet .qualifier-table--participant th,
+  .cong-qualifier-sheet .qualifier-table--participant td {
+    padding: 3px 4px !important;
+  }
+  .cong-size-breakdown-sheet {
+    break-before: page;
+    page-break-before: always;
+    margin-top: 0 !important;
   }
   .cong-report-poster {
     display: flex !important;

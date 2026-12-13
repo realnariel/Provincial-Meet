@@ -182,6 +182,7 @@ async function exportRenderedReport(
   totalLabel: string,
   total: string,
   signatories: Signatory[],
+  extraSheets?: (workbook: import("exceljs").Workbook) => void,
 ) {
   const tableElement = document.getElementById(tableId);
   if (!(tableElement instanceof HTMLTableElement))
@@ -228,12 +229,22 @@ async function exportRenderedReport(
     row.alignment = { horizontal: "center" };
   });
   sheet.addRow([]);
+  const isParticipantExport =
+    tableId === "qualifier-report-table" && columnCount === 9;
+  const maxColWidths = new Array<number>(columnCount).fill(0);
   [...tableElement.rows].forEach((sourceRow) => {
     const values: string[] = [];
     const spans: { start: number; end: number }[] = [];
     let column = 1;
     [...sourceRow.cells].forEach((cell) => {
-      values[column - 1] = cell.innerText.trim();
+      const text = cell.innerText.trim();
+      values[column - 1] = text;
+      if (cell.colSpan === 1) {
+        maxColWidths[column - 1] = Math.max(
+          maxColWidths[column - 1] ?? 0,
+          text.length,
+        );
+      }
       for (let extra = 1; extra < cell.colSpan; extra++)
         values[column - 1 + extra] = "";
       if (cell.colSpan > 1)
@@ -245,7 +256,6 @@ async function exportRenderedReport(
     spans.forEach(({ start, end }) =>
       sheet.mergeCells(row.number, start, row.number, end),
     );
-    row.alignment = { vertical: "top", wrapText: true };
     const isHeader = sourceRow.parentElement?.tagName === "THEAD";
     const isDivision = sourceRow.classList.contains("division-row");
     const isSport =
@@ -255,6 +265,19 @@ async function exportRenderedReport(
       sourceRow.classList.contains("participant-group") ||
       sourceRow.classList.contains("pending-sport-row") ||
       sourceRow.classList.contains("category-row");
+    row.alignment =
+      isParticipantExport && !isHeader && !isDivision && !isSport && !isGroup
+        ? { vertical: "middle", wrapText: false, shrinkToFit: true }
+        : { vertical: "top", wrapText: true };
+    if (isParticipantExport && !isDivision && !isSport && !isGroup) {
+      [6, 7, 8, 9].forEach((colNum) => {
+        const cell = row.getCell(colNum);
+        cell.alignment = {
+          ...(cell.alignment ?? {}),
+          horizontal: "center",
+        };
+      });
+    }
     if (isHeader || isDivision || isSport || isGroup)
       row.font = {
         bold: true,
@@ -297,9 +320,30 @@ async function exportRenderedReport(
       ]);
       row.font = { bold: true };
     });
-  sheet.columns.forEach((column, index) => {
-    column.width = index === 0 ? 20 : index === 1 ? 34 : 22;
-  });
+  if (isParticipantExport) {
+    const bounds: [number, number][] = [
+      [7, 10],
+      [22, 34],
+      [10, 17],
+      [12, 20],
+      [20, 34],
+      [13, 16],
+      [10, 13],
+      [9, 11],
+      [7, 9],
+    ];
+    sheet.columns.forEach((column, index) => {
+      const [minW, maxW] = bounds[index] ?? [10, 22];
+      column.width = Math.min(
+        maxW,
+        Math.max(minW, (maxColWidths[index] ?? 0) + 2),
+      );
+    });
+  } else {
+    sheet.columns.forEach((column, index) => {
+      column.width = index === 0 ? 20 : index === 1 ? 34 : 22;
+    });
+  }
   sheet.eachRow((row, number) => {
     if (number < 9) return;
     row.eachCell((cell) => {
@@ -311,6 +355,7 @@ async function exportRenderedReport(
       };
     });
   });
+  extraSheets?.(workbook);
   const buffer = await workbook.xlsx.writeBuffer();
   const url = URL.createObjectURL(
     new Blob([buffer], {
@@ -1420,6 +1465,13 @@ function QualifierReport({
         .map((row) => [personKey(row), row]),
     ).values(),
   ];
+  const sizeBreakdowns = useMemo(
+    () =>
+      mode === "participant"
+        ? buildDivisionSizeBreakdowns(rows, eventById)
+        : [],
+    [mode, rows, eventById],
+  );
   const sports = [
     ...new Set(
       scopedEvents
@@ -1554,6 +1606,10 @@ function QualifierReport({
             "TOTAL QUALIFIERS",
             `${unique.length} ${mode === "qualifier" ? "Participants" : "Qualifiers"}`,
             signatories,
+            mode === "participant"
+              ? (workbook) =>
+                  addSizeBreakdownSheet(workbook, sizeBreakdowns, selectedText)
+              : undefined,
           )
         }
       />
@@ -1562,7 +1618,7 @@ function QualifierReport({
           title={
             mode === "qualifier"
               ? "HIGHER MEET QUALIFIER 2026"
-              : "LIST OF QUALIFIERS 2026"
+              : "LIST OF QUALIFIERS FOR CVIRAA 2027"
           }
           totalLabel="TOTAL QUALIFIERS"
           total={`${unique.length} ${mode === "qualifier" ? "Participants" : "Qualifiers"}`}
@@ -1595,13 +1651,28 @@ function QualifierReport({
         <p className="cong-cert-text">
           {mode === "qualifier"
             ? "This official report lists all confirmed athletes, coaches, and chaperones qualified for the higher meet, verified and recorded through the Provincial Meet Management System."
-            : "This official report lists all confirmed qualifiers, coaches, and chaperones verified and recorded through the Provincial Meet Management System."}
+            : "This official report lists all confirmed qualifiers, coaches, and support staffs verified and recorded through the Provincial Meet Management System."}
         </p>
         <div className="cong-report-divider" />
         <Signatures values={signatories} />
       </div>
+      {mode === "participant" && (
+        <ParticipantSizeBreakdown
+          breakdowns={sizeBreakdowns}
+          selectedText={selectedText}
+        />
+      )}
     </>
   );
+}
+
+function abbreviateSchoolName(value: string): string {
+  return value
+    .replace(/\bTechnical[\s-]+Vocational\s+High\s+School\b/gi, "TVHS")
+    .replace(/\bNational\s+High\s+School\b/gi, "NHS")
+    .replace(/\bCentral\s+Elementary\s+School\b/gi, "CES")
+    .replace(/\bHigh\s+School\b/gi, "HS")
+    .replace(/\bElementary\s+School\b/gi, "ES");
 }
 
 function QualifierTable({
@@ -1619,6 +1690,8 @@ function QualifierTable({
   const bestSizes = new Map<string, string>();
   const bestShoeSizes = new Map<string, string>();
   const bestDistricts = new Map<string, string>();
+  const bestSchools = new Map<string, string>();
+  const bestContacts = new Map<string, string>();
   const body: ReactNode[] = [];
   rows.forEach((item) => {
     const pKey = personKey(item);
@@ -1628,15 +1701,28 @@ function QualifierTable({
       bestShoeSizes.set(pKey, item.shoe_size.trim());
     if (item.specific_district?.trim() && !bestDistricts.has(pKey))
       bestDistricts.set(pKey, item.specific_district.trim());
+    if (item.school?.trim() && !bestSchools.has(pKey))
+      bestSchools.set(pKey, item.school.trim());
+    if (item.contact_number?.trim() && !bestContacts.has(pKey))
+      bestContacts.set(pKey, item.contact_number.trim());
   });
   const renderRow = (item: Qualifier) => {
     const person = personKey(item);
-    const shirt = shirtSeen.has(person) ? "-" : bestSizes.get(person) || "N/A";
-    const shoe = shirtSeen.has(person) ? "-" : bestShoeSizes.get(person) || "N/A";
+    const emptyText = mode === "participant" ? "-" : "N/A";
+    const shirt = shirtSeen.has(person) ? "-" : bestSizes.get(person) || emptyText;
+    const shoe = shirtSeen.has(person) ? "-" : bestShoeSizes.get(person) || "-";
     const district =
       (mode === "participant" ? bestDistricts.get(person) : undefined) ||
       item.specific_district?.trim() ||
-      "—";
+      (mode === "participant" ? "-" : "—");
+    const rawSchool = bestSchools.get(person) || item.school?.trim() || "";
+    const school = rawSchool
+      ? mode === "participant"
+        ? abbreviateSchoolName(rawSchool)
+        : rawSchool
+      : "-";
+    const contact =
+      bestContacts.get(person) || item.contact_number?.trim() || "-";
     shirtSeen.add(person);
     return (
       <QualifierRow
@@ -1647,10 +1733,13 @@ function QualifierTable({
         shirt={shirt}
         shoe={shoe}
         district={district}
+        school={school}
+        contact={contact}
         teamAcronyms={teamAcronyms}
       />
     );
   };
+  const labelColSpan = mode === "participant" ? 8 : 7;
   REPORT_DIVISIONS.forEach((division) => {
     const divRows = rows.filter(
       (item) => eventById.get(item.event_id)?.division === division,
@@ -1658,9 +1747,7 @@ function QualifierTable({
     if (!divRows.length) return;
     body.push(
       <tr className="division-row" key={`${division}-division`}>
-        <td colSpan={7}>
-          {division.toUpperCase()} DIVISION
-        </td>
+        <td colSpan={labelColSpan}>{division.toUpperCase()} DIVISION</td>
         <td>{new Set(divRows.map(personKey)).size}</td>
       </tr>,
     );
@@ -1676,7 +1763,7 @@ function QualifierTable({
       );
       body.push(
         <tr className="sport-total" key={`${division}-${sport}`}>
-          <td colSpan={7}>{sport}</td>
+          <td colSpan={labelColSpan}>{sport}</td>
           <td>{new Set(sportRows.map(personKey)).size}</td>
         </tr>,
       );
@@ -1708,7 +1795,7 @@ function QualifierTable({
               className="participant-group staff-heading"
               key={`${division}-${sport}-athletes-flat`}
             >
-              <td colSpan={7}>
+              <td colSpan={labelColSpan}>
                 <strong>Athletes</strong>
               </td>
               <td>{sportAthletes.length}</td>
@@ -1737,7 +1824,7 @@ function QualifierTable({
               className="participant-group staff-heading"
               key={`${division}-${sport}-staff-flat`}
             >
-              <td colSpan={7}>
+              <td colSpan={labelColSpan}>
                 <strong>Coaches and support staff</strong>
               </td>
               <td>{sportStaff.length}</td>
@@ -1820,7 +1907,14 @@ function QualifierTable({
         <col className="qualifier-col-name" />
         <col className="qualifier-col-team" />
         <col className="qualifier-col-district" />
-        <col className="qualifier-col-role" />
+        {mode === "participant" ? (
+          <>
+            <col className="qualifier-col-school" />
+            <col className="qualifier-col-contact" />
+          </>
+        ) : (
+          <col className="qualifier-col-role" />
+        )}
         <col className="qualifier-col-shirt" />
         {mode === "participant" && <col className="qualifier-col-shoe" />}
         <col className="qualifier-col-total" />
@@ -1832,7 +1926,14 @@ function QualifierTable({
           <th>Participant Name</th>
           <th>Team</th>
           <th>District</th>
-          <th>Role</th>
+          {mode === "participant" ? (
+            <>
+              <th>School</th>
+              <th>Contact Number</th>
+            </>
+          ) : (
+            <th>Role</th>
+          )}
           <th>T-Shirt Sizes</th>
           {mode === "participant" && <th>Shoe Size</th>}
           <th>Total</th>
@@ -1843,7 +1944,7 @@ function QualifierTable({
           body
         ) : (
           <tr>
-            <td colSpan={8}>
+            <td colSpan={mode === "participant" ? 9 : 8}>
               No qualifier records available for the current filters.
             </td>
           </tr>
@@ -1853,6 +1954,16 @@ function QualifierTable({
   );
 }
 
+function fitTextStyle(
+  value: string,
+  steps: [number, string][],
+): { fontSize: string } | undefined {
+  for (const [minLen, size] of steps) {
+    if (value.length > minLen) return { fontSize: size };
+  }
+  return undefined;
+}
+
 function QualifierRow({
   item,
   event,
@@ -1860,6 +1971,8 @@ function QualifierRow({
   shirt,
   shoe,
   district,
+  school,
+  contact,
   teamAcronyms,
 }: {
   item: Qualifier;
@@ -1868,24 +1981,361 @@ function QualifierRow({
   shirt: string;
   shoe: string;
   district: string;
+  school: string;
+  contact: string;
   teamAcronyms: Map<string, string>;
 }) {
+  const displayName = properCase(item.participant_name);
+  const displayTeam =
+    teamAcronyms.get(item.team ?? "") ||
+    item.team ||
+    (mode === "participant" ? "-" : "N/A");
   return (
     <tr>
       <td></td>
       {mode === "qualifier" && <td>{event.title}</td>}
-      <td className="qualifier-person-name">
-        <strong>{properCase(item.participant_name)}</strong>
+      <td
+        className="qualifier-person-name"
+        style={
+          mode === "participant"
+            ? fitTextStyle(displayName, [
+                [34, "0.6rem"],
+                [26, "0.66rem"],
+                [21, "0.7rem"],
+              ])
+            : undefined
+        }
+      >
+        <strong>{displayName}</strong>
       </td>
-      <td className="qualifier-person-team" title={item.team || undefined}>
-        {teamAcronyms.get(item.team ?? "") || item.team || "N/A"}
+      <td
+        className="qualifier-person-team"
+        title={item.team || undefined}
+        style={
+          mode === "participant"
+            ? fitTextStyle(displayTeam, [
+                [13, "0.58rem"],
+                [10, "0.64rem"],
+              ])
+            : undefined
+        }
+      >
+        {displayTeam}
       </td>
-      <td>{district}</td>
-      <td>{item.role ? properCase(item.role) : "N/A"}</td>
+      <td
+        style={
+          mode === "participant"
+            ? fitTextStyle(district, [
+                [20, "0.62rem"],
+                [14, "0.68rem"],
+              ])
+            : undefined
+        }
+      >
+        {district}
+      </td>
+      {mode === "participant" ? (
+        <>
+          <td
+            className="qualifier-person-school"
+            style={fitTextStyle(school, [
+              [32, "0.58rem"],
+              [24, "0.64rem"],
+              [19, "0.69rem"],
+            ])}
+          >
+            {school}
+          </td>
+          <td
+            style={fitTextStyle(contact, [[12, "0.66rem"]])}
+          >
+            {contact}
+          </td>
+        </>
+      ) : (
+        <td>{item.role ? properCase(item.role) : "N/A"}</td>
+      )}
       <td>{shirt}</td>
       {mode === "participant" && <td>{shoe}</td>}
       <td></td>
     </tr>
+  );
+}
+
+type SizeCount = { size: string; count: number };
+type DivisionSizeBreakdown = {
+  division: string;
+  total: number;
+  shirtCounts: SizeCount[];
+  shoeCounts: SizeCount[];
+};
+
+function buildDivisionSizeBreakdowns(
+  rows: Qualifier[],
+  eventById: Map<number, MeetEvent>,
+): DivisionSizeBreakdown[] {
+  const bestShirts = new Map<string, string>();
+  const bestShoes = new Map<string, string>();
+  rows.forEach((item) => {
+    const key = personKey(item);
+    if (item.tshirt_size?.trim() && !bestShirts.has(key))
+      bestShirts.set(key, item.tshirt_size.trim());
+    if (item.shoe_size?.trim() && !bestShoes.has(key))
+      bestShoes.set(key, item.shoe_size.trim());
+  });
+
+  const shirtOrder = new Map<string, number>(
+    TSHIRT_SIZES.map((size, index) => [size.toLowerCase(), index]),
+  );
+
+  const breakdowns: DivisionSizeBreakdown[] = [];
+  REPORT_DIVISIONS.forEach((division) => {
+    const divRows = rows.filter(
+      (item) => eventById.get(item.event_id)?.division === division,
+    );
+    if (!divRows.length) return;
+    const people = [...new Set(divRows.map(personKey))];
+    const shirtMap = new Map<string, { label: string; count: number }>();
+    const shoeMap = new Map<string, { label: string; count: number }>();
+    let noShirt = 0;
+    let noShoe = 0;
+
+    people.forEach((key) => {
+      const shirt = bestShirts.get(key);
+      if (shirt) {
+        const norm = shirt.toLowerCase();
+        const existing = shirtMap.get(norm);
+        if (existing) existing.count += 1;
+        else shirtMap.set(norm, { label: shirt, count: 1 });
+      } else {
+        noShirt += 1;
+      }
+
+      const shoe = bestShoes.get(key);
+      if (shoe) {
+        const norm = shoe.toLowerCase();
+        const existing = shoeMap.get(norm);
+        if (existing) existing.count += 1;
+        else shoeMap.set(norm, { label: shoe, count: 1 });
+      } else {
+        noShoe += 1;
+      }
+    });
+
+    const shirtCounts: SizeCount[] = [...shirtMap.values()]
+      .sort((a, b) => {
+        const ai = shirtOrder.get(a.label.toLowerCase()) ?? Number.MAX_SAFE_INTEGER;
+        const bi = shirtOrder.get(b.label.toLowerCase()) ?? Number.MAX_SAFE_INTEGER;
+        return ai !== bi
+          ? ai - bi
+          : a.label.localeCompare(b.label, undefined, {
+              numeric: true,
+              sensitivity: "base",
+            });
+      })
+      .map((entry) => ({ size: entry.label, count: entry.count }));
+    shirtCounts.push({ size: "No Size", count: noShirt });
+
+    const shoeCounts: SizeCount[] = [...shoeMap.values()]
+      .sort((a, b) =>
+        a.label.localeCompare(b.label, undefined, {
+          numeric: true,
+          sensitivity: "base",
+        }),
+      )
+      .map((entry) => ({ size: entry.label, count: entry.count }));
+    shoeCounts.push({ size: "No Size", count: noShoe });
+
+    breakdowns.push({
+      division,
+      total: people.length,
+      shirtCounts,
+      shoeCounts,
+    });
+  });
+  return breakdowns;
+}
+
+function addSizeBreakdownSheet(
+  workbook: import("exceljs").Workbook,
+  breakdowns: DivisionSizeBreakdown[],
+  selectedText: string,
+) {
+  const sheet = workbook.addWorksheet("Size Breakdown", {
+    pageSetup: {
+      paperSize: 9,
+      orientation: "landscape",
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+    },
+  });
+  const title = sheet.addRow([
+    `SUMMARY BREAKDOWN OF T-SHIRT & SHOE SIZES (${selectedText})`,
+  ]);
+  sheet.mergeCells(title.number, 1, title.number, 5);
+  title.font = { size: 13, bold: true };
+  title.alignment = { horizontal: "center" };
+  sheet.addRow([]);
+
+  breakdowns.forEach((group) => {
+    const divRow = sheet.addRow([
+      `${group.division.toUpperCase()} DIVISION (${group.total} participants)`,
+    ]);
+    sheet.mergeCells(divRow.number, 1, divRow.number, 5);
+    divRow.font = { bold: true };
+    divRow.fill = {
+      type: "pattern",
+      pattern: "solid",
+      fgColor: { argb: "FFDDE4E0" },
+    };
+
+    const headerRow = sheet.addRow([
+      "T-Shirt Size",
+      "Count",
+      "",
+      "Shoe Size",
+      "Count",
+    ]);
+    headerRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
+    [1, 2, 4, 5].forEach((col) => {
+      headerRow.getCell(col).fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FF123F2D" },
+      };
+    });
+
+    const maxLen = Math.max(group.shirtCounts.length, group.shoeCounts.length);
+    for (let i = 0; i < maxLen; i++) {
+      const shirt = group.shirtCounts[i];
+      const shoe = group.shoeCounts[i];
+      const row = sheet.addRow([
+        shirt ? shirt.size : "",
+        shirt ? shirt.count : "",
+        "",
+        shoe ? shoe.size : "",
+        shoe ? shoe.count : "",
+      ]);
+      row.getCell(2).alignment = { horizontal: "center" };
+      row.getCell(5).alignment = { horizontal: "center" };
+    }
+    const totalRow = sheet.addRow([
+      "Total",
+      group.total,
+      "",
+      "Total",
+      group.total,
+    ]);
+    totalRow.font = { bold: true };
+    [1, 2, 4, 5].forEach((col) => {
+      totalRow.getCell(col).fill = {
+        type: "pattern",
+        pattern: "solid",
+        fgColor: { argb: "FFF5E8C7" },
+      };
+    });
+    totalRow.getCell(2).alignment = { horizontal: "center" };
+    totalRow.getCell(5).alignment = { horizontal: "center" };
+    sheet.addRow([]);
+  });
+
+  sheet.columns = [
+    { width: 22 },
+    { width: 12 },
+    { width: 5 },
+    { width: 22 },
+    { width: 12 },
+  ];
+  sheet.eachRow((row, number) => {
+    if (number < 3) return;
+    [1, 2, 4, 5].forEach((col) => {
+      const cell = row.getCell(col);
+      if (cell.value !== null && cell.value !== undefined && cell.value !== "") {
+        cell.border = {
+          top: { style: "thin", color: { argb: "FF999999" } },
+          left: { style: "thin", color: { argb: "FF999999" } },
+          bottom: { style: "thin", color: { argb: "FF999999" } },
+          right: { style: "thin", color: { argb: "FF999999" } },
+        };
+      }
+    });
+  });
+}
+
+function ParticipantSizeBreakdown({
+  breakdowns,
+  selectedText,
+}: {
+  breakdowns: DivisionSizeBreakdown[];
+  selectedText: string;
+}) {
+  return (
+    <section className="cong-report-sheet cong-qualifier-sheet cong-size-breakdown-sheet">
+      <h3 className="cong-section-title">
+        SUMMARY BREAKDOWN OF T-SHIRT &amp; SHOE SIZES - {selectedText}
+      </h3>
+      {breakdowns.length ? (
+        breakdowns.map((group) => (
+          <div className="cong-size-division" key={group.division}>
+            <div className="cong-size-division-heading">
+              <span>{group.division.toUpperCase()} DIVISION</span>
+              <span>{group.total} Participants</span>
+            </div>
+            <div className="cong-size-tables">
+              <div>
+                <h4>T-Shirt Sizes</h4>
+                <table className="cong-official-table">
+                  <thead>
+                    <tr>
+                      <th>Size</th>
+                      <th>Count</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {group.shirtCounts.map((item) => (
+                      <tr key={item.size}>
+                        <td>{item.size}</td>
+                        <td>{item.count}</td>
+                      </tr>
+                    ))}
+                    <tr className="cong-size-total-row">
+                      <td>Total</td>
+                      <td>{group.total}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div>
+                <h4>Shoe Sizes</h4>
+                <table className="cong-official-table">
+                  <thead>
+                    <tr>
+                      <th>Size</th>
+                      <th>Count</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {group.shoeCounts.map((item) => (
+                      <tr key={item.size}>
+                        <td>{item.size}</td>
+                        <td>{item.count}</td>
+                      </tr>
+                    ))}
+                    <tr className="cong-size-total-row">
+                      <td>Total</td>
+                      <td>{group.total}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        ))
+      ) : (
+        <p className="empty">No size records available for the current filters.</p>
+      )}
+    </section>
   );
 }
 
